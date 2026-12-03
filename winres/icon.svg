@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!--
+    The sfw4win icon: a shield, with a line around it. No backdrop.
+    Everything sits on a 16 unit grid, so it stays readable at 16 px (one
+    grid unit is one pixel there), which is the size of the icon in the
+    notification area.
+
+    This green shield is the program, and in the notification area it means
+    that outgoing connections need a rule. tools/genicon renders it to PNG,
+    and makes the grey shield (outgoing connections are allowed) and the
+    amber shield (blocked programs wait for a rule) from it by replacing
+    the two colours of the gradient.
+  -->
+  <defs>
+    <linearGradient id="shield" gradientUnits="userSpaceOnUse" x1="32" y1="16" x2="224" y2="240">
+      <stop offset="0" stop-color="#5BD46D"/>
+      <stop offset="1" stop-color="#1F9D3A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- the line around, the gap, and the shield itself -->
+  <path fill="url(#shield)" fill-rule="evenodd" d="
+    M40,16 H216 a8,8 0 0 1 8,8 V128 C224,188 184,228 128,244 C72,228 32,188 32,128 V24 a8,8 0 0 1 8,-8 Z
+    M48,32 V128 C48,178 80,212 128,227 C176,212 208,178 208,128 V32 Z
+    M64,48 H192 V128 C192,168 168,196 128,210 C88,196 64,168 64,128 Z"/>
+</svg>

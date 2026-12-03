@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI definition, built with wixl (msitools) by release.sh:
+  wixl -a x64 -D Version=x.y.z -D FileVersion=x.y.z.b -D ExePath=... -D IconPath=... -o out.msi sfw4win.wxs
+  It installs for all users, which needs admin rights, into Program Files\sfw4win:
+  Windows starts sfw4win with the rights of an administrator when a user signs in,
+  so the exe has to be where only administrators can change it.
+  The UpgradeCode must never change, so new versions replace old ones.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="sfw4win" Language="1033" Version="$(var.Version)"
+           Manufacturer="Maurits van der Schee" UpgradeCode="690E0E50-999F-44AA-8430-270E8CE4AC4D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="sfw4win $(var.Version)" Comments="A simple firewall on top of the firewall of Windows"/>
+    <Media Id="1" Cabinet="sfw4win.cab" EmbedCab="yes"/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of sfw4win is already installed."/>
+
+    <Icon Id="sfw4win.ico" SourceFile="$(var.IconPath)"/>
+    <Property Id="ARPPRODUCTICON" Value="sfw4win.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/mevdschee/sfw4win"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="sfw4win">
+          <Component Id="MainExecutable" Guid="*" Win64="yes">
+            <!-- The version must be set: an unversioned file never replaces
+                 the versioned exe of the old install during an upgrade, and
+                 removing the old version then deletes it. -->
+            <File Id="sfw4win.exe" Name="sfw4win.exe" Source="$(var.ExePath)"
+                  DefaultVersion="$(var.FileVersion)" KeyPath="yes"/>
+          </Component>
+          <!-- "sfw4win allow 22/tcp" works in every terminal: the folder is
+               added to the PATH of the computer. wixl has no Environment
+               element, so release.sh adds the row for it to the MSI, with
+               this component. -->
+          <Component Id="SystemPath" Guid="*" Win64="yes">
+            <RegistryValue Root="HKLM" Key="Software\sfw4win\Installer" Name="path"
+                           Type="integer" Value="1" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenuShortcut" Guid="*" Win64="yes">
+          <Shortcut Id="sfw4winShortcut" Name="sfw4win" Description="A simple firewall on top of the firewall of Windows"
+                    Target="[INSTALLDIR]sfw4win.exe" WorkingDirectory="INSTALLDIR"/>
+          <RegistryValue Root="HKLM" Key="Software\sfw4win\Installer" Name="shortcut"
+                         Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </Directory>
+
+    <!-- Uninstalling takes back what sfw4win changed in Windows: its rules,
+         the settings of the firewall, the logging of blocked connections and
+         its start when a user signs in. Not when a new version replaces this
+         one. -->
+    <CustomAction Id="Undo" FileKey="sfw4win.exe" ExeCommand="uninstall"
+                  Execute="deferred" Impersonate="no" Return="ignore"/>
+    <InstallExecuteSequence>
+      <Custom Action="Undo" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Level="1">
+      <ComponentRef Id="MainExecutable"/>
+      <ComponentRef Id="SystemPath"/>
+      <ComponentRef Id="StartMenuShortcut"/>
+    </Feature>
+  </Product>
+</Wix>
