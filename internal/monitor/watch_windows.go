@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -23,6 +24,10 @@ var (
 const (
 	evtSubscribeToFutureEvents = 1
 	evtRenderEventXML          = 1
+
+	// pollTime is how long the watcher waits for Windows to tell that
+	// there are events before it looks by itself, in milliseconds.
+	pollTime = 1000
 )
 
 // Watcher reads the security log as it grows.
@@ -31,6 +36,15 @@ type Watcher struct {
 	signal windows.Handle // set by Windows when there are events
 	stop   windows.Handle
 	done   sync.WaitGroup
+	lost   atomic.Int64 // events that could not be written as XML
+}
+
+// Lost is the number of events that could not be read.
+func (w *Watcher) Lost() int {
+	if w == nil {
+		return 0
+	}
+	return int(w.lost.Load())
 }
 
 // Watch starts reading the events of Query that are written from now on.
@@ -42,7 +56,9 @@ func Watch(fn func(xml string)) (*Watcher, error) {
 	}
 	w := &Watcher{}
 	var err error
-	if w.signal, err = windows.CreateEvent(nil, 1, 0, nil); err != nil { // reset by hand
+	// Reset by hand, and set from the start as in the example of
+	// Microsoft, so that the first read does not wait for Windows.
+	if w.signal, err = windows.CreateEvent(nil, 1, 1, nil); err != nil {
 		return nil, err
 	}
 	if w.stop, err = windows.CreateEvent(nil, 1, 0, nil); err != nil {
@@ -70,20 +86,35 @@ func Watch(fn func(xml string)) (*Watcher, error) {
 func (w *Watcher) run(fn func(xml string)) {
 	defer w.done.Done()
 	for {
-		which, err := windows.WaitForMultipleObjects([]windows.Handle{w.stop, w.signal}, false, windows.INFINITE)
-		if err != nil || which != windows.WAIT_OBJECT_0+1 {
-			return
+		// Windows sets the signal when there are events. The watcher
+		// does not count on it: it also looks every second, so that a
+		// signal that does not come costs a second and not everything.
+		which, err := windows.WaitForMultipleObjects([]windows.Handle{w.stop, w.signal}, false, pollTime)
+		switch {
+		case err != nil && which != uint32(windows.WAIT_TIMEOUT):
+			return // the wait failed
+		case which == uint32(windows.WAIT_TIMEOUT):
+			w.drain(fn)
+			continue
+		case which != windows.WAIT_OBJECT_0+1:
+			return // asked to stop
 		}
 		// An event that comes between the last read and the reset of the
 		// signal would wait for the next one: read once more after it.
 		for {
 			w.drain(fn)
 			windows.ResetEvent(w.signal)
-			if w.drain(fn) == 0 {
+			if w.drain(fn) == 0 || w.stopped() {
 				break
 			}
 		}
 	}
+}
+
+// stopped reports whether Close asked to stop.
+func (w *Watcher) stopped() bool {
+	r, _ := windows.WaitForSingleObject(w.stop, 0)
+	return r == windows.WAIT_OBJECT_0
 }
 
 // drain reads the events that are there and returns how many.
@@ -99,10 +130,15 @@ func (w *Watcher) drain(fn func(xml string)) int {
 		for _, ev := range events[:n] {
 			if xml, err := render(ev); err == nil {
 				fn(xml)
+			} else {
+				w.lost.Add(1)
 			}
 			procEvtClose.Call(ev)
 		}
 		total += int(n)
+		if w.stopped() {
+			return total
+		}
 	}
 }
 
