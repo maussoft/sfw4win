@@ -43,6 +43,14 @@ func (e Entry) Key() string { return strings.ToLower(e.Program + "|" + e.Detail)
 // allow it.
 func (e Entry) CanTrust() bool { return e.Publisher != "" && !e.Tool }
 
+// Stats counts what was read from the log of Windows since the monitor
+// started. It tells whether the log reaches sfw4win at all.
+type Stats struct {
+	Blocked int // blocked outgoing connections
+	Started int // starts of programs
+	Unread  int // events that could not be read
+}
+
 // Verdict is what the rules say about a blocked program.
 type Verdict int
 
@@ -98,6 +106,18 @@ func Derived(program, publisher string) rule.Rule {
 	r := rule.ForProgram(rule.Allow, program)
 	r.SignedBy = publisher
 	return r
+}
+
+// Picked is the rule for a program that the user picked to allow, and the
+// publisher that becomes trusted with it. A program with a valid signature
+// is allowed through its publisher: the next program of that publisher
+// then needs no question. A program without one, and a tool, gets a rule
+// of its own and no publisher is trusted.
+func Picked(program, publisher string) (r rule.Rule, trust string) {
+	if publisher == "" || IsTool(program) {
+		return rule.ForProgram(rule.Allow, program), ""
+	}
+	return Derived(program, publisher), publisher
 }
 
 // Outcome is what a blocked connection led to.

@@ -283,6 +283,13 @@ func newModal(parent ui.Parent, opts *ui.VarOptsModal) *ui.Modal {
 		return win.HBRUSH(solidBrush(pal.dialog))
 	})
 	if darkMode {
+		field := func(p ui.WmCtlColor) win.HBRUSH {
+			procSetTextColor.Call(uintptr(p.Hdc()), uintptr(pal.text))
+			procSetBkColor.Call(uintptr(p.Hdc()), uintptr(pal.field))
+			return win.HBRUSH(solidBrush(pal.field))
+		}
+		on.WmCtlColorEdit(field)
+		on.WmCtlColorListBox(field)
 		on.WmCtlColorBtn(func(p ui.WmCtlColor) win.HBRUSH {
 			procSetBkColor.Call(uintptr(p.Hdc()), uintptr(pal.dialog))
 			return win.HBRUSH(solidBrush(pal.dialog))

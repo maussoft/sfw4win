@@ -14,6 +14,7 @@ import (
 	"github.com/mevdschee/sfw4win/internal/firewall"
 	"github.com/mevdschee/sfw4win/internal/monitor"
 	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/mevdschee/sfw4win/internal/sign"
 	"github.com/mevdschee/sfw4win/internal/startup"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
@@ -80,6 +81,7 @@ type App struct {
 	session *monitor.Session // reads the log of Windows; nil while nothing is blocked
 	monErr  error            // why it could not start
 	monTry  time.Time        // when it was tried last
+	seen    monitor.Stats    // what it read, as the window shows it
 
 	// The firewall as it was read last.
 	settings firewall.Settings
@@ -572,6 +574,12 @@ func (a *App) tick() {
 			a.stale = true
 		}
 	}
+	if a.session != nil && a.tracker.Len() == 0 {
+		// The empty list tells what the log of Windows gave so far.
+		if seen := a.session.Stats(); seen != a.seen {
+			a.seen, a.dirty = seen, true
+		}
+	}
 	visible, watched := a.visible(), a.unwatch != nil
 	switch {
 	case a.stale:
@@ -668,6 +676,50 @@ func (a *App) addRule(r rule.Rule) {
 		a.failed("Could not add the rule.", err)
 	}
 	a.reload()
+}
+
+// addProgram allows the outgoing connections of a program that the user
+// picked. A program with a valid signature is allowed through its
+// publisher, which becomes trusted: see monitor.Picked.
+func (a *App) addProgram(path string) {
+	restore := waitCursor() // checking the signature reads the whole file
+	r, publisher := monitor.Picked(path, sign.Publisher(path))
+	restore()
+	if publisher != "" {
+		if _, err := a.mgr.Trust(publisher); err != nil {
+			a.failed("Could not trust the publisher.", err)
+			a.reload()
+			return
+		}
+	}
+	// With a publisher the program gets the rule of a program of that
+	// publisher now, and not when it is first blocked.
+	a.addRule(r)
+}
+
+// addIncoming asks for an incoming rule and adds it.
+func (a *App) addIncoming() {
+	if r, ok := editIncoming(a.wnd, "New incoming rule", rule.Rule{Proto: rule.TCP}); ok {
+		a.addRule(r)
+	}
+}
+
+// editRule shows the form of an incoming rule and puts what comes out of
+// it in the place of the rule.
+func (a *App) editRule(old rule.Rule) {
+	r, ok := editIncoming(a.wnd, "Incoming rule", old)
+	if !ok || (r.Equal(old) && !old.Disabled) {
+		return
+	}
+	if !r.SameTarget(old) {
+		// About other connections: the old rule has to go first.
+		if _, err := a.mgr.Delete(old); err != nil {
+			a.failed("Could not change the rule.", err)
+			a.reload()
+			return
+		}
+	}
+	a.addRule(r)
 }
 
 // trust makes a publisher trusted. The blocked programs that it signed

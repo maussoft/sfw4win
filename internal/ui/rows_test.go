@@ -91,3 +91,69 @@ func TestTexts(t *testing.T) {
 		t.Errorf("tip: %q", got)
 	}
 }
+
+func TestIncomingRule(t *testing.T) {
+	for _, c := range []struct {
+		action      rule.Action
+		proto       rule.Proto
+		ports, from string
+		want        string // as the command line writes the rule
+	}{
+		{rule.Allow, rule.TCP, "22", "", "allow 22/tcp"},
+		{rule.Allow, rule.AnyProto, " 53 ", "any", "allow 53"},
+		{rule.Deny, rule.UDP, "6000:6007", "192.168.1.0/255.255.255.0", "deny in proto udp from 192.168.1.0/24 to any port 6000:6007"},
+		{rule.Allow, rule.TCP, "80, 443", "10.0.0.5", "allow in proto tcp from 10.0.0.5 to any port 80,443"},
+		{rule.Allow, rule.AnyProto, "", "192.168.1.0/24", "allow in from 192.168.1.0/24"},
+	} {
+		r, err := incomingRule(c.action, c.proto, c.ports, c.from)
+		if err != nil {
+			t.Errorf("incomingRule(%q, %q): %v", c.ports, c.from, err)
+			continue
+		}
+		if r.Dir != rule.In || r.String() != c.want {
+			t.Errorf("incomingRule(%q, %q) = %q, want %q", c.ports, c.from, r.String(), c.want)
+		}
+		if !canEdit(r) {
+			t.Errorf("%q cannot be edited", r.String())
+		}
+		// What the form shows of a rule gives the same rule again.
+		again, err := incomingRule(r.Action, r.Proto, r.LocalPort, r.RemoteAddr)
+		if err != nil || !again.Equal(r) {
+			t.Errorf("%q does not come back from the form: %q, %v", r.String(), again.String(), err)
+		}
+	}
+	for _, bad := range [][2]string{{"", ""}, {"any", "anywhere"}, {"0", ""}, {"70000", ""}, {"ssh", ""}, {"22", "nowhere"}, {"443-80", ""}} {
+		if r, err := incomingRule(rule.Allow, rule.TCP, bad[0], bad[1]); err == nil {
+			t.Errorf("incomingRule(%q, %q) = %q, want an error", bad[0], bad[1], r.String())
+		}
+	}
+}
+
+func TestCanEdit(t *testing.T) {
+	for _, r := range []rule.Rule{
+		rule.ForProgram(rule.Allow, `C:\app\app.exe`),
+		{Dir: rule.Out, Proto: rule.TCP, RemotePort: "443"},
+		{Dir: rule.In, Proto: rule.TCP, LocalPort: "22", Program: `C:\app\app.exe`},
+		{Dir: rule.In, Proto: rule.TCP, LocalPort: "22", LocalAddr: "192.168.1.2"},
+	} {
+		if canEdit(r) {
+			t.Errorf("%q can be edited: the form cannot show it", r.String())
+		}
+	}
+}
+
+func TestStatsText(t *testing.T) {
+	for _, c := range []struct {
+		stats monitor.Stats
+		want  string
+	}{
+		{monitor.Stats{}, "Windows did not report anything yet: no blocked connection and no start of a program."},
+		{monitor.Stats{Started: 1}, "Windows reported 0 blocked connections and 1 start of a program so far."},
+		{monitor.Stats{Blocked: 1, Started: 12, Unread: 2}, "Windows reported 1 blocked connection and 12 starts of programs so far. " +
+			"2 reports could not be read. The programs of those connections have a rule, or were dismissed."},
+	} {
+		if got := statsText(c.stats); got != c.want {
+			t.Errorf("statsText(%+v) = %q, want %q", c.stats, got, c.want)
+		}
+	}
+}

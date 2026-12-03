@@ -4,6 +4,7 @@ package monitor
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mevdschee/sfw4win/internal/firewall"
@@ -20,6 +21,17 @@ type Session struct {
 
 	mu       sync.Mutex
 	lastSnap time.Time
+
+	blocked, started, unread atomic.Int64
+}
+
+// Stats tells what was read from the log of Windows so far.
+func (s *Session) Stats() Stats {
+	return Stats{
+		Blocked: int(s.blocked.Load()),
+		Started: int(s.started.Load()),
+		Unread:  int(s.unread.Load()) + s.watcher.Lost(),
+	}
 }
 
 // Start switches the logging on and starts reading. The starts of
@@ -38,15 +50,18 @@ func Start(tr *Tracker, store firewall.Store, onBlocked func(*Blocked)) (*Sessio
 	w, err := Watch(func(xml string) {
 		ev, err := ParseEvent(xml)
 		if err != nil {
+			s.unread.Add(1)
 			return
 		}
 		switch e := ev.(type) {
 		case *Started:
+			s.started.Add(1)
 			tr.Procs.Start(Proc{PID: e.PID, ParentPID: e.ParentPID, Path: e.Path, ParentPath: e.ParentPath, Started: e.Time})
 		case *Blocked:
 			if !e.Outbound {
 				return
 			}
+			s.blocked.Add(1)
 			// A program from before the log was read is in the list of
 			// Windows, if it still runs.
 			if _, ok := tr.Procs.Lookup(e.PID, e.Time); !ok {

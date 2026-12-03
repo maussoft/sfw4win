@@ -11,7 +11,8 @@ program that is blocked shows up in a list, with a notification, where one
 click allows it. Programs that are signed by a publisher you trust get their
 rule without a question, so that the list stays short. For incoming
 connections there is a command line that works like ufw:
-`sfw4win allow 22/tcp`.
+`sfw4win allow 22/tcp`. The rules it makes are in the window too, where you
+can add and change them.
 
 The rules are rules of Windows. They keep working when sfw4win is closed,
 and also when it is no longer there.
@@ -36,6 +37,8 @@ and also when it is no longer there.
   do.
 - A command line in the style of ufw for the incoming side: `allow`, `deny`,
   `delete`, `default`, `status numbered`, `enable`, `disable`, `reset`.
+- The incoming rules in the window as well: add one for a port, change it
+  with a double click, switch it between allow and block or remove it.
 - Only its own rules. Every rule that sfw4win makes is in the group
   "sfw4win" of the firewall of Windows. It never changes or removes another
   rule, and `sfw4win reset` takes back everything it did.
@@ -73,12 +76,27 @@ a trusted publisher from the moment you check the box, so they get their
 rules by themselves. Remove it from the list of rules if you want to decide
 about each of them.
 
-The list "Rules" starts with the trusted publishers. Below them are all
-rules of sfw4win: the ones you made, the ones that were added for a trusted
-publisher ("signed by") and the ones that the command line made. Allow and
-Block turn a rule around, Remove deletes it and "Add program" makes a rule
-for a program before it is ever blocked. Removing a trusted publisher also
-removes the rules that were added for it.
+The list "Rules" has all rules of sfw4win. The incoming rules come first:
+the ones of the command line and the ones you add here. Then the trusted
+publishers, and the rules for outgoing connections: the ones you made and
+the ones that were added for a trusted publisher ("signed by"). Allow and
+Block turn a rule around and Remove deletes it. Removing a trusted publisher
+also removes the rules that were added for it.
+
+"Add program" allows a program before it is ever blocked. When the program
+has a valid signature, its publisher becomes trusted and the program gets
+its rule through the publisher, as if you had clicked "Allow all from". A
+program without a signature gets a rule of its own, and so does a program
+that always asks (see "Trusted publishers").
+
+"Add incoming" makes a rule for incoming connections: allow or block, the
+port, the protocol and where the connections come from. It is what
+`sfw4win allow 22/tcp` does. Edit, or a double click, changes such a rule.
+
+While the list of blocked programs is empty, it tells how many blocked
+connections and starts of programs Windows reported so far. Numbers that
+stay at zero while a program cannot connect mean that the log of Windows
+does not reach sfw4win.
 
 The close button hides the window; the shield in the notification area
 brings it back. Quit is in the menu of the shield and behind "More". After
@@ -396,8 +414,8 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
   in the file itself, or the catalog that lists a part of Windows.
 - `internal/cli`: the command line.
 - `internal/ui`: the window. `app.go` is the program with its tray icon and
-  menu, `view.go` the controls, the two lists and their buttons, `rows.go`
-  the texts, `tray.go` the icon, `about.go` the About window and the update,
+  menu, `view.go` the controls, the two lists and their buttons,
+  `ruledialog.go` the form of an incoming rule, `rows.go` the texts, `tray.go` the icon, `about.go` the About window and the update,
   `theme.go` light and dark.
 - `internal/startup`: the scheduled task that starts sfw4win at sign-in.
 - `internal/config`, `internal/update`: settings and the update check.

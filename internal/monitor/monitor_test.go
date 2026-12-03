@@ -208,6 +208,24 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+func TestPicked(t *testing.T) {
+	// A signed program is allowed through its publisher.
+	r, trust := Picked(`C:\Program Files\Mozilla Firefox\firefox.exe`, "Mozilla Corporation")
+	if trust != "Mozilla Corporation" || r.SignedBy != trust || r.Action != rule.Allow || r.Dir != rule.Out || !r.ProgramOnly() {
+		t.Errorf("signed: %q %+v", trust, r)
+	}
+	if Decide(r.Program, "Mozilla Corporation", nil, []string{trust}) != Trusted {
+		t.Error("the publisher of a picked program does not allow it")
+	}
+	// A program without a signature, and a tool, gets a rule of its own.
+	for _, c := range [][2]string{{`C:\tools\app.exe`, ""}, {`C:\Windows\System32\curl.exe`, "Microsoft Windows"}} {
+		r, trust := Picked(c[0], c[1])
+		if trust != "" || r.SignedBy != "" || !r.Equal(rule.ForProgram(rule.Allow, c[0])) {
+			t.Errorf("%s: %q %+v", c[0], trust, r)
+		}
+	}
+}
+
 func TestTracker(t *testing.T) {
 	const setup, cmd, curl, notes = `C:\tools\setup.exe`, `C:\Windows\System32\cmd.exe`, `C:\Windows\System32\curl.exe`, `C:\Program Files\Notes\notes.exe`
 	tr := NewTracker()

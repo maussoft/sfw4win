@@ -5,6 +5,7 @@
 package ui
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -105,6 +106,55 @@ func shorten(s string, n int) string {
 	head := (n - 1) * 2 / 3
 	tail := n - 1 - head
 	return string(r[:head]) + "…" + string(r[len(r)-tail:])
+}
+
+// incomingRule makes an incoming rule of what the user filled in: what to
+// do, the protocol, the ports of this computer and where the connections
+// come from. Empty ports are all ports, and an empty address is anywhere.
+func incomingRule(action rule.Action, proto rule.Proto, ports, from string) (rule.Rule, error) {
+	r := rule.Rule{Action: action, Dir: rule.In, Proto: proto}
+	var err error
+	if r.LocalPort, err = rule.NormPorts(ports); err != nil {
+		return r, err
+	}
+	if r.RemoteAddr, err = rule.NormAddr(from); err != nil {
+		return r, err
+	}
+	if r.LocalPort == "" && r.RemoteAddr == "" {
+		// That would be a rule for every incoming connection.
+		return r, errors.New("give a port, or the address that the connections come from")
+	}
+	return r, nil
+}
+
+// canEdit reports whether the window can change a rule: an incoming rule
+// that is about ports of this computer and addresses of others, which is
+// what "sfw4win allow 22/tcp" makes.
+func canEdit(r rule.Rule) bool {
+	return r.Dir == rule.In && r.Program == "" && r.LocalAddr == "" && r.RemotePort == ""
+}
+
+// statsText tells what was read from the log of Windows, under the text
+// of an empty list: it shows whether the log reaches sfw4win.
+func statsText(s monitor.Stats) string {
+	count := func(n int, one, more string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return strconv.Itoa(n) + " " + more
+	}
+	if s.Blocked == 0 && s.Started == 0 && s.Unread == 0 {
+		return "Windows did not report anything yet: no blocked connection and no start of a program."
+	}
+	text := "Windows reported " + count(s.Blocked, "blocked connection", "blocked connections") +
+		" and " + count(s.Started, "start of a program", "starts of programs") + " so far."
+	if s.Unread > 0 {
+		text += " " + count(s.Unread, "report", "reports") + " could not be read."
+	}
+	if s.Blocked > 0 {
+		text += " The programs of those connections have a rule, or were dismissed."
+	}
+	return text
 }
 
 // publisherRow is the line of a trusted publisher in the list of rules.

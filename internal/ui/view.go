@@ -19,8 +19,8 @@ import (
 func itoa(n int) string { return strconv.Itoa(n) }
 
 // view is what is in the window: two switches, the list of blocked
-// programs with its buttons, the list of rules with its buttons and a
-// line that tells how the firewall is set.
+// programs with its buttons, the list of rules (incoming and outgoing)
+// with its buttons and a line that tells how the firewall is set.
 type view struct {
 	a *App
 
@@ -40,7 +40,9 @@ type view struct {
 	btnRuleAllow  *ui.Button
 	btnRuleBlock  *ui.Button
 	btnRuleRemove *ui.Button
-	btnRuleAdd    *ui.Button
+	btnRuleEdit   *ui.Button
+	btnRuleAdd    *ui.Button // a program, for outgoing connections
+	btnRuleAddIn  *ui.Button // a port, for incoming connections
 	btnMore       *ui.Button
 	status        *ui.Static
 
@@ -108,7 +110,9 @@ func (v *view) build(a *App) {
 	v.btnRuleAllow = button("A&llow")
 	v.btnRuleBlock = button("Bl&ock")
 	v.btnRuleRemove = button("&Remove")
+	v.btnRuleEdit = button("&Edit...")
 	v.btnRuleAdd = button("Add &program...")
+	v.btnRuleAddIn = button("Add &incoming...")
 	v.btnMore = button("&More...")
 	v.status = text("", co.SS_ENDELLIPSIS)
 }
@@ -185,11 +189,14 @@ func (v *view) layout() {
 	v.fit(v.rules, w, 2, dx(160), []int{dx(190), dx(130), 0})
 	y += rulesH + dy(8)
 	x = m
-	for _, b := range []*ui.Button{v.btnRuleAllow, v.btnRuleBlock, v.btnRuleRemove} {
+	for _, b := range []*ui.Button{v.btnRuleAllow, v.btnRuleBlock, v.btnRuleRemove, v.btnRuleEdit} {
 		move(b.Hwnd(), x, y, small, btnH)
 		x += small + gap
 	}
-	move(v.btnRuleAdd.Hwnd(), x, y, dx(120), btnH)
+	for _, b := range []*ui.Button{v.btnRuleAdd, v.btnRuleAddIn} {
+		move(b.Hwnd(), x, y, dx(124), btnH)
+		x += dx(124) + gap
+	}
 	move(v.btnMore.Hwnd(), m+w-small, y, small, btnH)
 	move(v.status.Hwnd(), m, statusY, w, rowH)
 }
@@ -240,6 +247,7 @@ func (v *view) events() {
 
 	// The list of rules.
 	v.rules.On().LvnItemChanged(func(_ *win.NMLISTVIEW) { v.selectionChanged() })
+	v.rules.On().NmDblClk(func(_ *win.NMITEMACTIVATE) { v.editRule() })
 	v.rules.On().NmRClick(func(_ *win.NMITEMACTIVATE) { v.ruleMenu() })
 	v.rules.On().LvnKeyDown(func(p *win.NMLVKEYDOWN) {
 		if p.WVKey == co.VK_DELETE {
@@ -249,7 +257,9 @@ func (v *view) events() {
 	v.btnRuleAllow.On().BnClicked(func() { v.setAction(rule.Allow) })
 	v.btnRuleBlock.On().BnClicked(func() { v.setAction(rule.Deny) })
 	v.btnRuleRemove.On().BnClicked(v.removeRule)
+	v.btnRuleEdit.On().BnClicked(v.editRule)
 	v.btnRuleAdd.On().BnClicked(v.addProgram)
+	v.btnRuleAddIn.On().BnClicked(a.addIncoming)
 	v.btnMore.On().BnClicked(func() {
 		// Above the button: it is at the bottom of the window.
 		rc, _ := v.btnMore.Hwnd().GetWindowRect()
@@ -280,13 +290,22 @@ func (v *view) show() {
 	}
 	v.fill(v.blocked, &v.entryKeys, keys, rows)
 
-	// The trusted publishers first: they are the widest rules.
+	// The incoming rules first. Then what allows outgoing connections:
+	// the trusted publishers, which are the widest rules, and the rules
+	// of the programs.
 	v.items = v.items[:0]
+	for _, r := range a.rules {
+		if r.Dir == rule.In {
+			v.items = append(v.items, ruleItem{rule: r})
+		}
+	}
 	for _, name := range a.trusted {
 		v.items = append(v.items, ruleItem{publisher: name})
 	}
 	for _, r := range a.rules {
-		v.items = append(v.items, ruleItem{rule: r})
+		if r.Dir != rule.In {
+			v.items = append(v.items, ruleItem{rule: r})
+		}
 	}
 	keys = make([]string, len(v.items))
 	rows = make([][]string, len(v.items))
@@ -315,6 +334,9 @@ func (v *view) show() {
 		default:
 			hint = "No program was blocked since " + appName + " started.\n\n" +
 				"A program that is blocked appears here, and one click allows it. Its first connection fails: let the program try again after you allowed it."
+			if a.session != nil {
+				hint += "\n\n" + statsText(a.seen)
+			}
 		}
 	}
 	setText(v.hint.Hwnd(), hint)
@@ -471,6 +493,7 @@ func (v *view) selectionChanged() {
 	v.btnRuleAllow.Hwnd().EnableWindow(isRule && (r.Action != rule.Allow || r.Disabled))
 	v.btnRuleBlock.Hwnd().EnableWindow(isRule && (r.Action != rule.Deny || r.Disabled))
 	v.btnRuleRemove.Hwnd().EnableWindow(any)
+	v.btnRuleEdit.Hwnd().EnableWindow(isRule && canEdit(r))
 }
 
 // --- the blocked programs ---
@@ -505,7 +528,9 @@ const (
 	cmdDismiss
 	cmdCopyPath
 	cmdRemove
+	cmdEdit
 	cmdAdd
+	cmdAddIn
 )
 
 // blockedMenu is the menu of a blocked program.
@@ -562,11 +587,18 @@ func (v *view) removeRule() {
 	}
 }
 
-// addProgram asks for a program and allows its outgoing connections. The
-// button "Block" then turns the rule around.
+// editRule shows the form of the selected rule, when it is an incoming
+// rule that the form can show.
+func (v *view) editRule() {
+	if r, ok := v.rule(); ok && canEdit(r) {
+		v.a.editRule(r)
+	}
+}
+
+// addProgram asks for a program and allows its outgoing connections.
 func (v *view) addProgram() {
 	if path, ok := pickProgram(v.a.wnd.Hwnd()); ok {
-		v.a.addRule(rule.ForProgram(rule.Allow, path))
+		v.a.addProgram(path)
 	}
 }
 
@@ -576,11 +608,13 @@ func (v *view) ruleMenu() {
 	items := []menuItem{
 		{id: cmdAllow, text: "&Allow", enabled: ok, checked: ok && r.Action == rule.Allow && !r.Disabled},
 		{id: cmdBlock, text: "&Block", enabled: ok, checked: ok && r.Action == rule.Deny && !r.Disabled},
+		{id: cmdEdit, text: "&Edit...", enabled: ok && canEdit(r)},
 		{},
 		{id: cmdCopyPath, text: "&Copy the path", enabled: ok && r.Program != ""},
 		{id: cmdRemove, text: "&Remove\tDel", enabled: any},
 		{},
 		{id: cmdAdd, text: "Add &program...", enabled: true},
+		{id: cmdAddIn, text: "Add &incoming rule...", enabled: true},
 	}
 	pos, _ := win.GetCursorPos()
 	switch popupMenu(v.a.wnd.Hwnd(), items, pos, false) {
@@ -592,8 +626,12 @@ func (v *view) ruleMenu() {
 		copyText(v.a.wnd.Hwnd(), r.Program)
 	case cmdRemove:
 		v.removeRule()
+	case cmdEdit:
+		v.editRule()
 	case cmdAdd:
 		v.addProgram()
+	case cmdAddIn:
+		v.a.addIncoming()
 	}
 }
 
