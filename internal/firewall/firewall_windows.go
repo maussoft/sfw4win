@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mevdschee/sfw4win/internal/rule"
+	"golang.org/x/sys/windows/registry"
 )
 
 // The numbers of the firewall of Windows (netfw.h).
@@ -242,6 +243,18 @@ func readRule(obj *dispatch) (rule.Rule, bool) {
 	if service := text("ServiceName"); service != "" {
 		ok = false // a rule for a service, which sfw4win does not make
 	}
+	// The interfaces by their names. A Windows that cannot tell them
+	// has a rule for all of them.
+	switch names, _ := obj.getStrings("Interfaces"); len(names) {
+	case 0:
+	case 1:
+		r.Iface = strings.TrimSpace(names[0])
+	default:
+		ok = false // sfw4win makes a rule for one interface, or for all
+	}
+	if kinds := text("InterfaceTypes"); kinds != "" && !strings.EqualFold(kinds, "All") {
+		ok = false // a rule for a kind of interface, such as wireless
+	}
 	if on, err := obj.getBool("Enabled"); err == nil {
 		r.Disabled = !on
 	}
@@ -259,6 +272,86 @@ func (windowsFirewall) Rules() ([]rule.Rule, error) {
 			}
 		}
 		return err
+	})
+	return out, err
+}
+
+// Others lists the rules of Windows that are not of sfw4win, that are
+// switched on and that allow incoming connections on the kind of network
+// that the computer is on now.
+func (windowsFirewall) Others() ([]Foreign, error) {
+	p, err := openPolicy()
+	if err != nil {
+		return nil, err
+	}
+	defer p.release()
+	current, err := p.getInt("CurrentProfileTypes")
+	if err != nil {
+		current = fwProfileAll
+	}
+	rules, err := p.getObject("Rules")
+	if err != nil {
+		return nil, err
+	}
+	defer rules.release()
+	var out []Foreign
+	err = rules.each(func(item any) error {
+		var obj *dispatch
+		switch o := item.(type) {
+		case *dispatch:
+			obj = o
+		case unknown:
+			q, err := queryInterface(uintptr(o), &iidDispatch)
+			if err != nil {
+				return nil
+			}
+			obj = &dispatch{q}
+			defer obj.release()
+		default:
+			return nil
+		}
+		// What most rules fail on comes first: reading is slow.
+		if on, err := obj.getBool("Enabled"); err != nil || !on {
+			return nil
+		}
+		if dir, err := obj.getInt("Direction"); err != nil || dir != fwDirIn {
+			return nil
+		}
+		if action, err := obj.getInt("Action"); err != nil || action != fwActionAllow {
+			return nil
+		}
+		if profiles, err := obj.getInt("Profiles"); err == nil && profiles&current == 0 {
+			return nil
+		}
+		if group, _ := obj.getString("Grouping"); strings.EqualFold(group, Group) {
+			return nil
+		}
+		f := Foreign{}
+		switch proto, _ := obj.getInt("Protocol"); proto {
+		case fwProtoTCP:
+			f.Proto = rule.TCP
+		case fwProtoUDP:
+			f.Proto = rule.UDP
+		case fwProtoAny:
+		default:
+			return nil // ICMP and the like: nothing listens on a port for it
+		}
+		text := func(name string) string {
+			s, _ := obj.getString(name)
+			return strings.TrimSpace(s)
+		}
+		f.Name, f.Service = text("Name"), text("ServiceName")
+		if f.Program = text("ApplicationName"); strings.Contains(f.Program, "%") {
+			// Windows writes its own as %SystemRoot%\system32\svchost.exe.
+			if expanded, err := registry.ExpandString(f.Program); err == nil {
+				f.Program = expanded
+			}
+		}
+		if f.Proto != rule.AnyProto {
+			f.Ports = text("LocalPorts")
+		}
+		out = append(out, f)
+		return nil
 	})
 	return out, err
 }
@@ -305,6 +398,9 @@ func (windowsFirewall) Add(r rule.Rule) error {
 		if p.value != "" {
 			props = append(props, p)
 		}
+	}
+	if r.Iface != "" {
+		props = append(props, prop{"Interfaces", []string{r.Iface}})
 	}
 	props = append(props, prop{"Enabled", true})
 	for _, p := range props {

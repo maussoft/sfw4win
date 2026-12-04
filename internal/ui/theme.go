@@ -28,22 +28,95 @@ type palette struct {
 	text   uint32
 	dim    uint32 // text that matters less
 	dialog uint32 // the background of the window
-	field  uint32 // the lists and edit boxes
+	field  uint32 // the lists and edit boxes, and the page of a tab
 	accent uint32 // links
+	line   uint32 // thin lines between the parts of a window
+	bad    uint32 // text that warns
+	// A box with a warning.
+	warnBack uint32
+	warnText uint32
+	// The shields and dots that tell how much there is to check.
+	red, amber, green, grey uint32
 }
 
 var (
-	lightPalette = palette{accent: 0x00C06700} // #0067C0
-	darkPalette  = palette{
-		text:   0x00FFFFFF,
-		dim:    0x00A0A0A0,
-		dialog: 0x00202020,
-		field:  0x002D2D2D,
-		accent: 0x00FFCD60, // #60CDFF
+	lightPalette = palette{
+		accent:   0x00C06700, // #0067C0
+		line:     0x00D9D9D9,
+		bad:      0x002C26A4, // #A4262C
+		warnBack: 0x00CEF4FF, // #FFF4CE
+		warnText: 0x00003B5C, // #5C3B00
+		red:      0x001C2BC4, // #C42B1C
+		amber:    0x00005D9D, // #9D5D00
+		green:    0x00578B2E, // #2E8B57
+		grey:     0x008A8A8A,
+	}
+	darkPalette = palette{
+		text:     0x00FFFFFF,
+		dim:      0x00A0A0A0,
+		dialog:   0x00202020,
+		field:    0x002D2D2D,
+		accent:   0x00FFCD60, // #60CDFF
+		line:     0x00484848,
+		bad:      0x00A499FF, // #FF99A4
+		warnBack: 0x00193543, // #433519
+		warnText: 0x00A6E9FF, // #FFE9A6
+		red:      0x005E6BFF, // #FF6B5E
+		amber:    0x004AB2F2, // #F2B24A
+		green:    0x008FCF5F, // #5FCF8F
+		grey:     0x00A0A0A0,
 	}
 	darkMode bool
 	colors   palette
 )
+
+// look tells how a control is coloured: what is behind it and how much
+// its text matters. See looks.
+type look uint8
+
+const (
+	lookPage look = 1 << iota // on the page of a tab, which has the colour of a field
+	lookBar                   // on the window itself, where the others are on a page
+	lookDim                   // text that matters less
+	lookLink                  // links, which have the colour of the accent
+)
+
+// looks are the looks of the controls of a window. With page, a control
+// that is not in it is on the page of a tab.
+type looks struct {
+	of   map[win.HWND]look
+	page bool
+}
+
+func (l *looks) set(h win.HWND, lk look) {
+	if l.of == nil {
+		l.of = map[win.HWND]look{}
+	}
+	l.of[h] = lk
+}
+
+// brush answers a control that asks for its colours.
+func (l *looks) brush(p ui.WmCtlColor, pal *palette) win.HBRUSH {
+	var lk look
+	page := false
+	if l != nil {
+		lk = l.of[p.HwndControl()]
+		page = l.page && lk&lookBar == 0
+	}
+	back, text := pal.dialog, pal.text
+	if page || lk&lookPage != 0 {
+		back = pal.field
+	}
+	switch {
+	case lk&lookLink != 0:
+		text = pal.accent
+	case lk&lookDim != 0:
+		text = pal.dim
+	}
+	procSetTextColor.Call(uintptr(p.Hdc()), uintptr(text))
+	procSetBkColor.Call(uintptr(p.Hdc()), uintptr(back))
+	return win.HBRUSH(solidBrush(back))
+}
 
 // Undocumented uxtheme exports, by ordinal (0 when missing).
 var (
@@ -76,6 +149,10 @@ func initTheme() {
 	}
 	darkMode = !systemDark() // so that loadTheme sees a change
 	loadTheme()
+	// The links and the tabs are classes that Windows only has after
+	// asking for them.
+	icc := struct{ size, classes uint32 }{8, 0x8000 | 0x0008 | 0x0001} // ICC_LINK_CLASS, ICC_TAB_CLASSES, ICC_LISTVIEW_CLASSES
+	procInitCommonControlsEx.Call(uintptr(unsafe.Pointer(&icc)))
 }
 
 // systemDark reports whether Windows apps should be dark. With a High
@@ -127,6 +204,13 @@ func loadTheme() bool {
 		colors.dim = sysColor(co.COLOR_GRAYTEXT)
 		colors.dialog = sysColor(co.COLOR_BTNFACE)
 		colors.field = sysColor(co.COLOR_WINDOW)
+		if highContrast() {
+			// Only the colours that the user chose.
+			colors.accent = sysColor(co.COLOR_HOTLIGHT)
+			colors.line, colors.bad = colors.text, colors.text
+			colors.warnBack, colors.warnText = colors.field, colors.text
+			colors.red, colors.amber, colors.green, colors.grey = colors.text, colors.text, colors.text, colors.dim
+		}
 	}
 	if changed && uxFlushMenuThemes != 0 {
 		syscall.SyscallN(uxFlushMenuThemes)
@@ -273,15 +357,19 @@ func listSubclassProc(hwnd, msg, wParam, lParam, id, ref uintptr) uintptr {
 // newModal is ui.NewModal in the current mode: the background, the colours
 // of the labels and the dark themes of the controls.
 func newModal(parent ui.Parent, opts *ui.VarOptsModal) *ui.Modal {
+	return newModalLooks(parent, opts, nil)
+}
+
+// newModalLooks is newModal for a window whose controls do not all look
+// the same: the looks tell which are on the page of a tab, and which
+// have a text that matters less.
+func newModalLooks(parent ui.Parent, opts *ui.VarOptsModal, lk *looks) *ui.Modal {
 	pal := colors
 	opts.ClassBrush(win.HBRUSH(solidBrush(pal.dialog))).ExStyle(co.WS_EX_DLGMODALFRAME)
 	wnd := ui.NewModal(parent, opts)
 	on := wnd.On()
-	on.WmCtlColorStatic(func(p ui.WmCtlColor) win.HBRUSH {
-		procSetTextColor.Call(uintptr(p.Hdc()), uintptr(pal.text))
-		procSetBkColor.Call(uintptr(p.Hdc()), uintptr(pal.dialog))
-		return win.HBRUSH(solidBrush(pal.dialog))
-	})
+	on.WmCtlColorStatic(func(p ui.WmCtlColor) win.HBRUSH { return lk.brush(p, &pal) })
+	on.WmCtlColorBtn(func(p ui.WmCtlColor) win.HBRUSH { return lk.brush(p, &pal) })
 	if darkMode {
 		field := func(p ui.WmCtlColor) win.HBRUSH {
 			procSetTextColor.Call(uintptr(p.Hdc()), uintptr(pal.text))
@@ -290,10 +378,6 @@ func newModal(parent ui.Parent, opts *ui.VarOptsModal) *ui.Modal {
 		}
 		on.WmCtlColorEdit(field)
 		on.WmCtlColorListBox(field)
-		on.WmCtlColorBtn(func(p ui.WmCtlColor) win.HBRUSH {
-			procSetBkColor.Call(uintptr(p.Hdc()), uintptr(pal.dialog))
-			return win.HBRUSH(solidBrush(pal.dialog))
-		})
 	}
 	on.Wm(co.WM_SHOWWINDOW, func(p ui.Wm) uintptr {
 		if p.WParam != 0 {

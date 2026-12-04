@@ -42,6 +42,11 @@ type Blocked struct {
 	// Signer is the publisher that signed the program, or empty. The log
 	// does not have it: who reads the log checks the file.
 	Signer string
+	// RemoteName is the name that the program looked up for the other
+	// end, when Windows still remembers it, and Created is when the file
+	// of the program was made. Who reads the log finds them as well.
+	RemoteName string
+	Created    time.Time
 }
 
 // Started is the start of a program.

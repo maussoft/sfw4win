@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   MSI definition, built with wixl (msitools) by release.sh:
-  wixl -a x64 -D Version=x.y.z -D FileVersion=x.y.z.b -D ExePath=... -D IconPath=... -o out.msi sfw4win.wxs
+  wixl -a x64 -D Version=x.y.z -D FileVersion=x.y.z.b -D ExePath=... -D CliPath=... -D IconPath=... -o out.msi sfw4win.wxs
   It installs for all users, which needs admin rights, into Program Files\sfw4win:
   Windows starts sfw4win with the rights of an administrator when a user signs in,
   so the exe has to be where only administrators can change it.
@@ -30,8 +30,13 @@
             <File Id="sfw4win.exe" Name="sfw4win.exe" Source="$(var.ExePath)"
                   DefaultVersion="$(var.FileVersion)" KeyPath="yes"/>
           </Component>
-          <!-- "sfw4win allow 22/tcp" works in every terminal: the folder is
-               added to the PATH of the computer. wixl has no Environment
+          <!-- The command line, a program of its own. -->
+          <Component Id="CommandLine" Guid="*" Win64="yes">
+            <File Id="sfw4win_cli.exe" Name="sfw4win-cli.exe" Source="$(var.CliPath)"
+                  DefaultVersion="$(var.FileVersion)" KeyPath="yes"/>
+          </Component>
+          <!-- "sfw4win-cli allow 22/tcp" works in every terminal: the folder
+               is added to the PATH of the computer. wixl has no Environment
                element, so release.sh adds the row for it to the MSI, with
                this component. -->
           <Component Id="SystemPath" Guid="*" Win64="yes">
@@ -54,7 +59,7 @@
          the settings of the firewall, the logging of blocked connections and
          its start when a user signs in. Not when a new version replaces this
          one. -->
-    <CustomAction Id="Undo" FileKey="sfw4win.exe" ExeCommand="uninstall"
+    <CustomAction Id="Undo" FileKey="sfw4win_cli.exe" ExeCommand="uninstall"
                   Execute="deferred" Impersonate="no" Return="ignore"/>
     <InstallExecuteSequence>
       <Custom Action="Undo" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
@@ -62,6 +67,7 @@
 
     <Feature Id="Main" Level="1">
       <ComponentRef Id="MainExecutable"/>
+      <ComponentRef Id="CommandLine"/>
       <ComponentRef Id="SystemPath"/>
       <ComponentRef Id="StartMenuShortcut"/>
     </Feature>

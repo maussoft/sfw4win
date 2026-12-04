@@ -65,6 +65,15 @@ func TestParse(t *testing.T) {
 		{"allow in proto tcp to any", Rule{Proto: TCP}, ""},
 		{"allow in to any", Rule{}, ""},
 		{"allow out from System", Rule{Dir: Out, Program: "System"}, ""},
+		{"allow in on Ethernet 22/tcp", Rule{Proto: TCP, LocalPort: "22", Iface: "Ethernet"}, "allow in on Ethernet proto tcp to any port 22"},
+		{"allow on Ethernet 22", Rule{LocalPort: "22", Iface: "Ethernet"}, "allow in on Ethernet to any port 22"},
+		{"allow in on Ethernet from 192.168.1.0/24 to any port 22 proto tcp", Rule{Proto: TCP, LocalPort: "22", RemoteAddr: "192.168.1.0/24", Iface: "Ethernet"},
+			"allow in on Ethernet proto tcp from 192.168.1.0/24 to any port 22"},
+		{`allow in on "vEthernet (WSL)" from 172.20.0.0/20`, Rule{RemoteAddr: "172.20.0.0/20", Iface: "vEthernet (WSL)"}, ""},
+		{"allow in on Tailscale", Rule{Iface: "Tailscale"}, ""},
+		{"deny out on Wi-Fi to 10.0.0.1", Rule{Action: Deny, Dir: Out, RemoteAddr: "10.0.0.1", Iface: "Wi-Fi"}, ""},
+		{`deny out on Wi-Fi from C:\tools\app.exe`, Rule{Action: Deny, Dir: Out, Program: `C:\tools\app.exe`, Iface: "Wi-Fi"}, ""},
+		{"allow in on any 22/tcp", Rule{Proto: TCP, LocalPort: "22"}, "allow 22/tcp"},
 	}
 	for _, tt := range tests {
 		words := split(tt.in)
@@ -101,6 +110,11 @@ func TestParseErrors(t *testing.T) {
 	for _, in := range []string{
 		"",
 		"in",
+		"on",
+		"in on",
+		"in on any",
+		"in on Ethernet,Wi-Fi 22",
+		"in on Ethernet nonsense",
 		"22/icmp",
 		"0",
 		"70000/tcp",
@@ -249,6 +263,12 @@ func TestSameTarget(t *testing.T) {
 	}
 	if !a.ProgramOnly() || (Rule{Program: `C:\a.exe`, Proto: TCP}).ProgramOnly() || (Rule{}).ProgramOnly() {
 		t.Error("ProgramOnly")
+	}
+	// The same port on another interface is another rule.
+	d := Rule{Proto: TCP, LocalPort: "22", Iface: "Ethernet"}
+	e := Rule{Proto: TCP, LocalPort: "22", Iface: "ethernet"}
+	if d.SameTarget(Rule{Proto: TCP, LocalPort: "22"}) || !d.SameTarget(e) || (Rule{Dir: Out, Program: `C:\a.exe`, Iface: "Wi-Fi"}).ProgramOnly() {
+		t.Error("the interface of a rule")
 	}
 	if Base(`C:\Program Files\App\app.exe`) != "app.exe" || Base("System") != "System" || Base("") != "" {
 		t.Error("Base")

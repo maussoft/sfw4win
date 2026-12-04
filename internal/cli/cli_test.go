@@ -122,12 +122,44 @@ To                         Action      From
 	s.fails("delete 1 2", "unexpected")
 }
 
+func TestInterfaces(t *testing.T) {
+	s := newSession(t)
+	s.ok("allow in on Ethernet 22/tcp", "Rule added\n")
+	s.ok("allow in on Tailscale 22/tcp", "Rule added\n")
+	s.ok("allow on Ethernet from 192.168.1.0/24 to any port 3389 proto tcp", "Rule added\n")
+	s.ok("allow in on Tailscale", "Rule added\n")
+	s.ok("allow in on Ethernet 22/tcp", "Skipping adding existing rule\n")
+	s.ok("status numbered", `Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] Anywhere on Tailscale      ALLOW IN    Anywhere
+[ 2] 22/tcp on Ethernet         ALLOW IN    Anywhere
+[ 3] 22/tcp on Tailscale        ALLOW IN    Anywhere
+[ 4] 3389/tcp on Ethernet       ALLOW IN    192.168.1.0/24
+
+`)
+	s.ok("delete allow in on Ethernet 22/tcp", "Rule deleted\n")
+	s.ok("delete allow 22/tcp", "Could not delete non-existent rule\n")
+	s.ok("--force delete 1", "Rule deleted\n")
+	s.ok("status", `Status: active
+
+To                         Action      From
+--                         ------      ----
+22/tcp on Tailscale        ALLOW IN    Anywhere
+3389/tcp on Ethernet       ALLOW IN    192.168.1.0/24
+
+`)
+	s.fails("allow in on", "needs the name")
+	s.fails("allow in on Ethernet,Wi-Fi 22", "bad interface")
+}
+
 func TestTrust(t *testing.T) {
 	s := newSession(t)
 	s.ok("trust", "No publisher is trusted\n")
 	// The first time that outgoing connections need a rule.
 	s.ok("default deny outgoing", "Default outgoing policy changed to 'deny'\n(be sure to update your rules accordingly)\n"+
-		"Publisher 'Microsoft Windows' is trusted, so that Windows itself keeps working\n(see \"sfw4win help\" for trust and untrust)\n")
+		"Publisher 'Microsoft Windows' is trusted, so that Windows itself keeps working\n(see \"sfw4win-cli help\" for trust and untrust)\n")
 	s.ok("default deny outgoing", "Default outgoing policy changed to 'deny'\n(be sure to update your rules accordingly)\n")
 	s.ok("trust Mozilla Corporation", "Publisher trusted\n")
 	s.ok("trust Mozilla Corporation", "Skipping trusting existing publisher\n")
@@ -164,7 +196,7 @@ func TestSettings(t *testing.T) {
 	s := newSession(t)
 	s.ok("status verbose", "Status: active\nDefault: deny (incoming), allow (outgoing)\n")
 	s.ok("default deny outgoing", "Default outgoing policy changed to 'deny'\n(be sure to update your rules accordingly)\n"+
-		"Publisher 'Microsoft Windows' is trusted, so that Windows itself keeps working\n(see \"sfw4win help\" for trust and untrust)\n")
+		"Publisher 'Microsoft Windows' is trusted, so that Windows itself keeps working\n(see \"sfw4win-cli help\" for trust and untrust)\n")
 	s.ok("default allow", "Default incoming policy changed to 'allow'\n(be sure to update your rules accordingly)\n")
 	s.ok("default deny in", "Default incoming policy changed to 'deny'\n(be sure to update your rules accordingly)\n")
 	s.ok("status verbose", "Status: active\nDefault: deny (incoming), deny (outgoing)\nTrusted: Microsoft Windows\n")

@@ -166,13 +166,20 @@ func (t *Table) lookup(pid int, at time.Time) (Proc, bool) {
 // program of Windows that starts everything, such as Explorer: what the
 // user started is the last of the chain.
 func (t *Table) Chain(pid int, at time.Time) []Proc {
+	chain, _ := t.Origin(pid, at)
+	return chain
+}
+
+// Origin returns the chain of a program, and the program of Windows that
+// the chain ends before: Explorer for what the user started. It is empty
+// when that is not known.
+func (t *Table) Origin(pid int, at time.Time) (chain []Proc, root string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	p, ok := t.lookup(pid, at)
 	if !ok {
-		return nil
+		return nil, ""
 	}
-	var chain []Proc
 	seen := map[int]bool{pid: true}
 	for len(chain) < 16 {
 		if p.ParentPID <= 4 || seen[p.ParentPID] { // 0 is nothing and 4 is Windows itself
@@ -188,13 +195,16 @@ func (t *Table) Chain(pid int, at time.Time) []Proc {
 			parent, ok = Proc{PID: p.ParentPID, Path: p.ParentPath}, true
 		}
 		if !ok || parent.Path == "" || IsRoot(parent.Path) {
+			if ok {
+				root = parent.Path
+			}
 			break
 		}
 		seen[parent.PID] = true
 		chain = append(chain, parent)
 		p = parent
 	}
-	return chain
+	return chain, root
 }
 
 // roots are the programs of Windows that start the programs of the user

@@ -77,6 +77,10 @@ type Rule struct {
 	LocalAddr  string
 	RemoteAddr string
 
+	// Iface is the network interface that the connection has to go
+	// through, by the name that Windows gives it: "Ethernet" or "Wi-Fi".
+	Iface string
+
 	// SignedBy is the publisher that signed the program, when sfw4win
 	// added the rule by itself because that publisher is trusted.
 	SignedBy string
@@ -91,7 +95,8 @@ func (r Rule) SameTarget(o Rule) bool {
 	return r.Dir == o.Dir && r.Proto == o.Proto &&
 		strings.EqualFold(r.Program, o.Program) &&
 		r.LocalPort == o.LocalPort && r.RemotePort == o.RemotePort &&
-		strings.EqualFold(r.LocalAddr, o.LocalAddr) && strings.EqualFold(r.RemoteAddr, o.RemoteAddr)
+		strings.EqualFold(r.LocalAddr, o.LocalAddr) && strings.EqualFold(r.RemoteAddr, o.RemoteAddr) &&
+		strings.EqualFold(r.Iface, o.Iface)
 }
 
 // Equal reports whether two rules are the same rule. Disabled is not part
@@ -104,7 +109,7 @@ func (r Rule) Equal(o Rule) bool {
 // program in one direction: the kind of rule that the window makes.
 func (r Rule) ProgramOnly() bool {
 	return r.Program != "" && r.Proto == AnyProto && r.LocalPort == "" && r.RemotePort == "" &&
-		r.LocalAddr == "" && r.RemoteAddr == ""
+		r.LocalAddr == "" && r.RemoteAddr == "" && r.Iface == ""
 }
 
 // ForProgram returns the rule for every outgoing connection of a program.
@@ -114,12 +119,14 @@ func ForProgram(a Action, path string) Rule {
 
 // Parse reads the words after "allow" or "deny" the way ufw does:
 //
-//	[in|out] PORT[/PROTO]
-//	[in|out] PROGRAM
-//	[in|out] [proto PROTO] [from ADDR [port PORT]] [to ADDR [port PORT]] [app PROGRAM]
+//	[in|out] [on INTERFACE] PORT[/PROTO]
+//	[in|out] [on INTERFACE] PROGRAM
+//	[in|out] [on INTERFACE] [proto PROTO] [from ADDR [port PORT]] [to ADDR [port PORT]] [app PROGRAM]
 //
 // A program can also stand where the address of this computer goes: after
-// "from" in an outgoing rule and after "to" in an incoming one.
+// "from" in an outgoing rule and after "to" in an incoming one. With an
+// interface nothing else is needed: "allow in on Tailscale" is a rule for
+// everything that comes in there.
 func Parse(action Action, words []string) (Rule, error) {
 	r := Rule{Action: action}
 	if len(words) > 0 {
@@ -129,6 +136,19 @@ func Parse(action Action, words []string) (Rule, error) {
 		case "out":
 			r.Dir = Out
 			words = words[1:]
+		}
+	}
+	if len(words) > 0 && strings.EqualFold(words[0], "on") {
+		if len(words) < 2 {
+			return r, errors.New(`"on" needs the name of a network interface`)
+		}
+		var err error
+		if r.Iface, err = NormIface(words[1]); err != nil {
+			return r, err
+		}
+		words = words[2:]
+		if len(words) == 0 && r.Iface != "" {
+			return r, nil
 		}
 	}
 	if len(words) == 0 {
@@ -332,7 +352,7 @@ func parseProto(s string) (Proto, error) {
 	return 0, fmt.Errorf("bad protocol %q: use tcp, udp or any", s)
 }
 
-// String writes the rule as it can be typed after "sfw4win".
+// String writes the rule as it can be typed after "sfw4win-cli".
 func (r Rule) String() string {
 	words := []string{r.Action.String()}
 	localPort, remotePort := ufwPorts(r.LocalPort), ufwPorts(r.RemotePort)
@@ -341,7 +361,7 @@ func (r Rule) String() string {
 	if r.Dir == Out {
 		toPort, fromPort = remotePort, localPort
 	}
-	if r.Program == "" && r.LocalAddr == "" && r.RemoteAddr == "" && fromPort == "" && toPort != "" {
+	if r.Program == "" && r.LocalAddr == "" && r.RemoteAddr == "" && fromPort == "" && toPort != "" && r.Iface == "" {
 		if r.Dir == Out {
 			words = append(words, "out")
 		}
@@ -351,6 +371,12 @@ func (r Rule) String() string {
 		return strings.Join(append(words, toPort), " ")
 	}
 	words = append(words, r.Dir.String())
+	if r.Iface != "" {
+		words = append(words, "on", quote(r.Iface))
+		if r.Program == "" && r.Proto == AnyProto && r.LocalAddr == "" && r.RemoteAddr == "" && fromPort == "" && toPort == "" {
+			return strings.Join(words, " ") // everything on that interface
+		}
+	}
 	if r.Proto != AnyProto {
 		words = append(words, "proto", r.Proto.String())
 	}
@@ -404,7 +430,8 @@ func quote(s string) string {
 func ufwPorts(s string) string { return strings.ReplaceAll(s, "-", ":") }
 
 // Columns are the three columns of "status": where the connection goes
-// to, what happens to it and where it comes from.
+// to, what happens to it and where it comes from. The interface of the
+// rule is not in them.
 func (r Rule) Columns() (to, action, from string) {
 	proto := ""
 	if r.Proto != AnyProto {
@@ -504,5 +531,5 @@ func Merge(rules []Rule) []Rule {
 
 func (r Rule) sortKey() string {
 	return strings.Join([]string{Base(r.Program), r.Program, fmt.Sprintf("%8s", r.LocalPort), fmt.Sprintf("%8s", r.RemotePort),
-		r.Proto.String(), r.LocalAddr, r.RemoteAddr, r.Action.String()}, "\x00")
+		r.Proto.String(), r.LocalAddr, r.RemoteAddr, r.Iface, r.Action.String()}, "\x00")
 }

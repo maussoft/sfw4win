@@ -96,9 +96,15 @@ func TestChain(t *testing.T) {
 	if got := paths(tab.Chain(400, sec(31))); !reflect.DeepEqual(got, want) {
 		t.Errorf("chain %q, want %q", got, want)
 	}
-	// What Explorer started has no chain.
+	// What Explorer started has no chain. Explorer is where it starts.
 	if got := tab.Chain(200, sec(11)); len(got) != 0 {
 		t.Errorf("chain of setup: %+v", got)
+	}
+	if _, root := tab.Origin(200, sec(11)); root != `C:\Windows\explorer.exe` {
+		t.Errorf("the root of setup: %q", root)
+	}
+	if chain, root := tab.Origin(400, sec(31)); len(chain) != 2 || root != `C:\Windows\explorer.exe` {
+		t.Errorf("the origin of curl: %+v, %q", chain, root)
 	}
 	if got := tab.Chain(999, sec(11)); got != nil {
 		t.Errorf("chain of nothing: %+v", got)
@@ -237,15 +243,22 @@ func TestTracker(t *testing.T) {
 	tr.Procs.Start(Proc{PID: 400, ParentPID: 300, Path: curl, Started: sec(30)})
 	tr.Procs.Start(Proc{PID: 500, ParentPID: 100, Path: notes, Started: sec(30)})
 
-	curlEv := &Blocked{Time: sec(31), PID: 400, App: `\device\harddiskvolume3\windows\system32\curl.exe`, Outbound: true, RemoteAddr: "203.0.113.20", RemotePort: 443, Proto: 6}
+	clock := sec(31)
+	tr.Now = func() time.Time { return clock }
+	curlEv := &Blocked{Time: sec(31), PID: 400, App: `\device\harddiskvolume3\windows\system32\curl.exe`, Outbound: true, RemoteAddr: "203.0.113.20", RemotePort: 443, Proto: 6,
+		RemoteName: "files.example", Created: sec(-3600)}
 	out, e, _ := tr.Blocked(curlEv, nil, nil)
 	if out != New || e.Program != curl || !reflect.DeepEqual(e.Chain, []string{cmd, setup}) || e.Origin() != setup ||
 		e.Remote != "203.0.113.20:443" || e.Proto != "TCP" || e.Count != 1 {
 		t.Fatalf("first: %v %+v", out, e)
 	}
+	if e.Root != `C:\Windows\explorer.exe` || e.RemoteName != "files.example" || e.RemoteAddr != "203.0.113.20" || e.RemotePort != 443 || !e.Created.Equal(sec(-3600)) {
+		t.Errorf("what is known about the first: %+v", e)
+	}
 	again := *curlEv
-	again.Time, again.RemoteAddr = sec(32), "2001:db8::1"
-	if out, e, _ := tr.Blocked(&again, nil, nil); out != Seen || e.Count != 2 || e.Remote != "[2001:db8::1]:443" || !e.Last.Equal(sec(32)) || !e.First.Equal(sec(31)) {
+	again.Time, again.RemoteAddr, again.RemoteName = sec(32), "2001:db8::1", ""
+	if out, e, _ := tr.Blocked(&again, nil, nil); out != Seen || e.Count != 2 || e.Remote != "[2001:db8::1]:443" || !e.Last.Equal(sec(32)) || !e.First.Equal(sec(31)) ||
+		e.RemoteName != "" || e.RemoteAddr != "2001:db8::1" {
 		t.Fatalf("second: %v %+v", out, e)
 	}
 
@@ -284,8 +297,18 @@ func TestTracker(t *testing.T) {
 	if n := tr.Len(); n != 6 {
 		t.Fatalf("%d entries, want 6", n)
 	}
-	if list := tr.Entries(); list[0].Program != notes || list[len(list)-1].Program != curl {
-		t.Errorf("order: first %s, last %s", list[0].Program, list[len(list)-1].Program)
+	// Nothing here is signed. The tool is on top, and of the others the
+	// last one that was blocked.
+	if list := tr.Entries(); list[0].Program != curl || list[1].Program != notes {
+		t.Errorf("order: first %s, then %s", list[0].Program, list[1].Program)
+	}
+	if got, ok := tr.Entry(strings.ToLower(notes + "|")); !ok || got.Program != notes {
+		t.Errorf("Entry: %+v, %v", got, ok)
+	}
+	// Every blocked outgoing connection of today, and all for want of a
+	// rule.
+	if day := tr.Today(); day != (Day{Blocked: 8, NoRule: 8}) {
+		t.Errorf("today: %+v", day)
 	}
 
 	// With a rule for the program nothing is listed.
@@ -321,13 +344,37 @@ func TestTracker(t *testing.T) {
 		t.Errorf("%d entries after Apply, want 4", n)
 	}
 
-	// Dismissed stays away.
-	for _, e := range tr.Entries() {
-		tr.Dismiss(e)
+	// With a rule the connection counts as blocked by a rule.
+	if day := tr.Today(); day != (Day{Blocked: 12, NoRule: 11}) {
+		t.Errorf("today, later: %+v", day)
 	}
-	if out, _, _ := tr.Blocked(&Blocked{Time: sec(40), PID: 998, App: `\device\harddiskvolume3\x\reused.exe`, Outbound: true}, nil, nil); out != Ignored || tr.Len() != 0 {
-		t.Errorf("dismissed: %v, %d entries", out, tr.Len())
+
+	// Later takes a program off the list until it tries again. What it
+	// had under way does not count as that.
+	list := tr.Entries()
+	for _, e := range list {
+		tr.Later(e)
 	}
+	reused := &Blocked{Time: sec(40), PID: 998, App: `\device\harddiskvolume3\x\reused.exe`, Outbound: true}
+	if out, _, _ := tr.Blocked(reused, nil, nil); out != Ignored || tr.Len() != 0 {
+		t.Errorf("right after Later: %v, %d entries", out, tr.Len())
+	}
+	clock = clock.Add(LaterQuiet)
+	if out, e, _ := tr.Blocked(reused, nil, nil); out != New || tr.Len() != 1 || e.Count != 1 {
+		t.Errorf("trying again after Later: %v, %d entries", out, tr.Len())
+	}
+	// Taking a decision back puts the program on the list again.
+	tr.Later(list[0])
+	tr.Restore(list[0])
+	if _, ok := tr.Entry(list[0].Key()); !ok || tr.Len() != 2 {
+		t.Errorf("after Restore: %d entries", tr.Len())
+	}
+	// Another day starts counting anew.
+	clock = clock.Add(48 * time.Hour)
+	if day := tr.Today(); day != (Day{}) {
+		t.Errorf("another day: %+v", day)
+	}
+	tr.Clear()
 
 	// The list has an end.
 	for i := 0; i < maxEntries+20; i++ {
@@ -357,13 +404,31 @@ func TestDemo(t *testing.T) {
 			rules = append(rules, r)
 		}
 	}
-	if news != 5 || allowed != 1 || tr.Len() != 5 {
+	if news != 3 || allowed != 1 || tr.Len() != 3 {
 		t.Errorf("%d new, %d allowed, %d entries", news, allowed, tr.Len())
 	}
-	first := tr.Entries()[0]
-	if rule.Base(first.Program) != "powershell.exe" || !first.Tool || first.Publisher != firewall.WindowsPublisher ||
-		len(first.Chain) != 2 || rule.Base(first.Origin()) != "photo-editor-setup.exe" {
-		t.Errorf("first entry: %+v", first)
+	// The ones to check first are on top: the download that nobody
+	// signed, then the tool that it started. The signed program follows.
+	tr.Now = func() time.Time { return sec(1000) }
+	list := tr.Entries()
+	var names []string
+	for _, e := range list {
+		names = append(names, rule.Base(e.Program))
+	}
+	if want := []string{"photo-editor-setup.exe", "powershell.exe", "notes.exe"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("order %q, want %q", names, want)
+	}
+	setup, ps, notes := list[0], list[1], list[2]
+	if setup.Publisher != "" || !setup.NewToday(sec(1000)) || Place(setup.Program) != Downloads || rule.Base(setup.Root) != "explorer.exe" ||
+		setup.RemoteName != "dl.photo-editor.example" || setup.Risk(sec(1000)) != 7 {
+		t.Errorf("the download: %+v", setup)
+	}
+	if !ps.Tool || ps.Publisher != firewall.WindowsPublisher || len(ps.Chain) != 2 || rule.Base(ps.Origin()) != "photo-editor-setup.exe" ||
+		ps.RemoteName != "" || !ps.CheckFirst(sec(1000)) {
+		t.Errorf("the tool: %+v", ps)
+	}
+	if notes.CheckFirst(sec(1000)) || notes.NewToday(sec(1000)) || Place(notes.Program) != NoPlace || !notes.CanTrust() {
+		t.Errorf("a signed program: %+v", notes)
 	}
 	rules = DemoRules()
 	// The rules of the demo are rules that can be added.

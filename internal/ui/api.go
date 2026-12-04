@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"math"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -42,10 +43,19 @@ var (
 	procRegisterWindowMessageW      = user32.NewProc("RegisterWindowMessageW")
 	procGetForegroundWindow         = user32.NewProc("GetForegroundWindow")
 	procIsWindowEnabled             = user32.NewProc("IsWindowEnabled")
+	procGetDC                       = user32.NewProc("GetDC")
+	procReleaseDC                   = user32.NewProc("ReleaseDC")
+	procGetFocus                    = user32.NewProc("GetFocus")
+	procDrawFocusRect               = user32.NewProc("DrawFocusRect")
+	procCreateIconIndirect          = user32.NewProc("CreateIconIndirect")
+	procCreateDIBSection            = gdi32.NewProc("CreateDIBSection")
+	procCreateBitmap                = gdi32.NewProc("CreateBitmap")
+	procInitCommonControlsEx        = comctl32.NewProc("InitCommonControlsEx")
 	procGetTextExtentPoint32W       = gdi32.NewProc("GetTextExtentPoint32W")
 	procCreateFontIndirectW         = gdi32.NewProc("CreateFontIndirectW")
 	procSelectObject                = gdi32.NewProc("SelectObject")
 	procDeleteObject                = gdi32.NewProc("DeleteObject")
+	procGetObjectW                  = gdi32.NewProc("GetObjectW")
 	procSetTextColor                = gdi32.NewProc("SetTextColor")
 	procSetBkColor                  = gdi32.NewProc("SetBkColor")
 	procSetBkMode                   = gdi32.NewProc("SetBkMode")
@@ -106,8 +116,23 @@ func sysColor(index co.COLOR) uint32 {
 // brushes caches one solid brush per colour; there are only a few.
 var brushes = map[uint32]uintptr{}
 
+// logBrush is LOGBRUSH.
+type logBrush struct {
+	style uint32
+	color uint32
+	hatch uintptr
+}
+
+// solidBrush is the brush of a colour. It is made again when it is no
+// longer there: a control that gets a brush for its background should
+// leave it alone, and the link control of Wine deletes it.
 func solidBrush(c uint32) uintptr {
 	b, ok := brushes[c]
+	if ok {
+		var lb logBrush
+		n, _, _ := procGetObjectW.Call(b, unsafe.Sizeof(lb), uintptr(unsafe.Pointer(&lb)))
+		ok = n != 0 && lb.color == c
+	}
 	if !ok {
 		b, _, _ = procCreateSolidBrush.Call(uintptr(c))
 		brushes[c] = b
@@ -168,6 +193,127 @@ func deleteObject(h uintptr) {
 	}
 }
 
+// Flags of DrawText.
+const (
+	dtCenter      = 0x0001
+	dtVCenter     = 0x0004
+	dtWordBreak   = 0x0010
+	dtSingleLine  = 0x0020
+	dtCalcRect    = 0x0400
+	dtNoPrefix    = 0x0800
+	dtEditControl = 0x2000
+	dtEndEllipsis = 0x8000
+)
+
+// drawText draws a text in a rectangle, or with dtCalcRect only tells in
+// the rectangle how much room it takes.
+func drawText(hdc uintptr, s string, rc *win.RECT, flags uintptr) {
+	u, _ := syscall.UTF16FromString(s)
+	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(&u[0])), ^uintptr(0), uintptr(unsafe.Pointer(rc)), flags|dtNoPrefix)
+}
+
+// withFont runs a function with a font on a canvas, for measuring and
+// for drawing, and puts the old font back.
+func withFont(hdc, font uintptr, fn func()) {
+	old, _, _ := procSelectObject.Call(hdc, font)
+	fn()
+	procSelectObject.Call(hdc, old)
+}
+
+// measure tells how wide a text is in a font.
+func measure(font uintptr, s string) int {
+	hdc, _, _ := procGetDC.Call(0)
+	if hdc == 0 {
+		return 0
+	}
+	defer procReleaseDC.Call(0, hdc)
+	w := int32(0)
+	withFont(hdc, font, func() { w = textWidth(hdc, s) })
+	return int(w)
+}
+
+// wrapped tells how high a text is in a font when it is wrapped to a
+// width.
+func wrapped(font uintptr, s string, width int) int {
+	hdc, _, _ := procGetDC.Call(0)
+	if hdc == 0 {
+		return 0
+	}
+	defer procReleaseDC.Call(0, hdc)
+	rc := win.RECT{Right: int32(width)}
+	withFont(hdc, font, func() { drawText(hdc, s, &rc, dtCalcRect|dtWordBreak|dtEditControl) })
+	return int(rc.Bottom)
+}
+
+// fontLike makes a font from the font of dialogs: num/den as large, with
+// a weight (400 is normal, 600 semi-bold) and, when given, another face.
+func fontLike(num, den int, weight int32, face string) uintptr {
+	lf := messageFont()
+	lf.Height = int32(math.Round(float64(lf.Height) * float64(num) / float64(den)))
+	lf.Weight = weight
+	if face != "" {
+		lf.FaceName = [32]uint16{}
+		copy(lf.FaceName[:31], utf16.Encode([]rune(face)))
+	}
+	return createFont(&lf)
+}
+
+// makeIcon makes an icon of pixels as picture gives them.
+func makeIcon(size int, pixels []byte) win.HICON {
+	type bitmapInfoHeader struct {
+		size          uint32
+		width, height int32
+		planes, bits  uint16
+		compression   uint32
+		sizeImage     uint32
+		xPerMeter     int32
+		yPerMeter     int32
+		used, needed  uint32
+	}
+	type iconInfo struct {
+		icon         int32
+		x, y         uint32
+		mask, colour uintptr
+	}
+	if size <= 0 || len(pixels) != size*size*4 {
+		return 0
+	}
+	header := bitmapInfoHeader{width: int32(size), height: -int32(size), planes: 1, bits: 32} // top row first
+	header.size = uint32(unsafe.Sizeof(header))
+	var bits uintptr
+	colour, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&header)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if colour == 0 || bits == 0 {
+		return 0
+	}
+	defer deleteObject(colour)
+	// The memory is of Windows, not of Go (the cast keeps go vet quiet).
+	copy(unsafe.Slice(*(**byte)(unsafe.Pointer(&bits)), len(pixels)), pixels)
+	// The mask is all zero: how solid a pixel is tells what shows.
+	row := (size + 15) / 16 * 2
+	zero := make([]byte, row*size)
+	mask, _, _ := procCreateBitmap.Call(uintptr(size), uintptr(size), 1, 1, uintptr(unsafe.Pointer(&zero[0])))
+	if mask == 0 {
+		return 0
+	}
+	defer deleteObject(mask)
+	info := iconInfo{icon: 1, mask: mask, colour: colour}
+	icon, _, _ := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&info)))
+	return win.HICON(icon)
+}
+
+func destroyIcon(icon win.HICON) {
+	if icon != 0 {
+		procDestroyIcon.Call(uintptr(icon))
+	}
+}
+
+// drawIcon draws an icon at a size.
+func drawIcon(hdc uintptr, icon win.HICON, x, y, size int) {
+	if icon != 0 {
+		procDrawIconEx.Call(hdc, uintptr(x), uintptr(y), uintptr(icon), uintptr(size), uintptr(size), 0, 0, 3) // DI_NORMAL
+	}
+}
+
 func textWidth(hdc uintptr, s string) int32 {
 	u, _ := syscall.UTF16FromString(s)
 	var sz size
@@ -220,8 +366,9 @@ type menuItem struct {
 	id      uint16
 	text    string
 	enabled bool
-	bold    bool // the default action
-	checked bool // shows a check mark
+	bold    bool       // the default action
+	checked bool       // shows a check mark
+	sub     []menuItem // a menu that opens from the entry
 }
 
 // menuText makes a text safe for a menu, where & underlines a letter.
@@ -236,14 +383,12 @@ func menuText(s string) string {
 	return string(out)
 }
 
-// popupMenu shows a popup menu at a place on the screen and returns the id
-// that was chosen, or 0. With above the menu is above that place.
-func popupMenu(owner win.HWND, items []menuItem, pos win.POINT, above bool) uint16 {
+// buildMenu makes a popup menu of its entries.
+func buildMenu(items []menuItem) (win.HMENU, error) {
 	hMenu, err := win.CreatePopupMenu()
 	if err != nil {
-		return 0
+		return 0, err
 	}
-	defer hMenu.DestroyMenu()
 	for i, it := range items {
 		var mii win.MENUITEMINFO
 		mii.SetCbSize()
@@ -265,9 +410,27 @@ func popupMenu(owner win.HWND, items []menuItem, pos win.POINT, above bool) uint
 			if it.checked {
 				mii.FState |= co.MFS_CHECKED
 			}
+			if len(it.sub) > 0 {
+				// The menu that has it destroys it too.
+				if sub, err := buildMenu(it.sub); err == nil {
+					mii.FMask |= co.MIIM_SUBMENU
+					mii.HSubMenu = sub
+				}
+			}
 		}
 		_ = hMenu.InsertMenuItemByPos(i, &mii)
 	}
+	return hMenu, nil
+}
+
+// popupMenu shows a popup menu at a place on the screen and returns the id
+// that was chosen, or 0. With above the menu is above that place.
+func popupMenu(owner win.HWND, items []menuItem, pos win.POINT, above bool) uint16 {
+	hMenu, err := buildMenu(items)
+	if err != nil {
+		return 0
+	}
+	defer hMenu.DestroyMenu()
 	// The window has to be in the foreground, or the menu does not close
 	// when the user clicks next to it.
 	owner.SetForegroundWindow()

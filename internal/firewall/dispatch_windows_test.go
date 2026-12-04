@@ -77,6 +77,28 @@ func TestDispatchDictionary(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(keys, []string{"one", "two"}) {
 		t.Errorf("keys %q, %v", keys, err)
 	}
+	// A list of texts, as an argument and as a result. The names of the
+	// network interfaces of a rule go to the firewall this way.
+	if _, err := d.call("Add", "list", []string{"Ethernet", "vEthernet (WSL)", ""}); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := d.getStrings("Item", "list"); err != nil || !reflect.DeepEqual(list, []string{"Ethernet", "vEthernet (WSL)", ""}) {
+		t.Errorf("Item(list) = %q, %v", list, err)
+	}
+	if _, err := d.call("Remove", "list"); err != nil {
+		t.Fatal(err)
+	}
+	all, err := d.getStrings("Keys")
+	sort.Strings(all)
+	if err != nil || !reflect.DeepEqual(all, []string{"one", "two"}) {
+		t.Errorf("Keys = %q, %v", all, err)
+	}
+	if none, err := d.getStrings("Item", "nothing"); err != nil || len(none) != 0 {
+		t.Errorf("a list that is not there = %q, %v", none, err)
+	}
+	if _, err := d.call("Remove", "nothing"); err != nil {
+		t.Fatal(err)
+	}
 	// An error of the object: the key is there already.
 	if _, err := d.call("Add", "one", 1); err == nil {
 		t.Error("adding a key twice gave no error")

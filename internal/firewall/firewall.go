@@ -12,6 +12,7 @@ package firewall
 import (
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/mevdschee/sfw4win/internal/rule"
@@ -96,6 +97,62 @@ type Firewall interface {
 	// Clear removes every rule of the group, also one that Rules cannot
 	// read.
 	Clear() error
+	// Others lists the rules of Windows that are not of sfw4win and that
+	// let incoming connections in on the network of this moment.
+	Others() ([]Foreign, error)
+}
+
+// Foreign is a rule of Windows itself, or of another program, that lets
+// incoming connections in. sfw4win never changes such a rule. It reads
+// them to tell the truth about a program that listens: no rule of sfw4win
+// for it does not mean that nobody can reach it.
+type Foreign struct {
+	Name    string     // as Windows shows it
+	Program string     // the full path, "System", or empty for every program
+	Service string     // the service that it is for, or empty
+	Proto   rule.Proto // AnyProto for every protocol
+	Ports   string     // the ports of this computer as Windows has them; empty for all
+}
+
+// Admits reports whether the rule lets connections in to a program that
+// listens on a port.
+func (f Foreign) Admits(program string, proto rule.Proto, port int) bool {
+	if f.Proto != rule.AnyProto && f.Proto != proto {
+		return false
+	}
+	if f.Program != "" && !strings.EqualFold(f.Program, program) {
+		return false
+	}
+	ports := strings.TrimSpace(f.Ports)
+	if ports == "" || ports == "*" {
+		// A rule for a service names the program that hosts it, which
+		// hosts others too: without a port it says too little.
+		return f.Service == ""
+	}
+	return HasPort(ports, port)
+}
+
+// HasPort reports whether a list of ports as Windows writes it, such as
+// "80,443,6000-6007", has a port. A name in the list, such as "RPC", has
+// none: which ports it stands for is not known here.
+func HasPort(list string, port int) bool {
+	for _, part := range strings.Split(list, ",") {
+		lo, hi, isRange := strings.Cut(strings.TrimSpace(part), "-")
+		a, err := strconv.Atoi(strings.TrimSpace(lo))
+		if err != nil {
+			continue
+		}
+		b := a
+		if isRange {
+			if b, err = strconv.Atoi(strings.TrimSpace(hi)); err != nil {
+				continue
+			}
+		}
+		if port >= a && port <= b {
+			return true
+		}
+	}
+	return false
 }
 
 // State is what sfw4win remembers about the computer, to be able to undo
@@ -299,6 +356,10 @@ func (m *Manager) Rules() ([]rule.Rule, error) {
 	}
 	return rule.Merge(natives), nil
 }
+
+// Others returns the rules of Windows that are not of sfw4win and that let
+// incoming connections in. Reading them takes a moment.
+func (m *Manager) Others() ([]Foreign, error) { return m.fw.Others() }
 
 // Add adds a rule. A rule that is there already is not added again, and a
 // rule about the same connections that does something else is replaced:

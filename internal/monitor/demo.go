@@ -22,14 +22,22 @@ func DemoRules() []rule.Rule {
 		r.SignedBy = publisher
 		return r
 	}
+	const lan = "192.168.1.0/24"
 	return []rule.Rule{
-		{Proto: rule.TCP, LocalPort: "22"},
-		{Proto: rule.TCP, LocalPort: "3389", RemoteAddr: "192.168.1.0/24"},
-		rule.ForProgram(rule.Allow, `C:\Program Files\Mozilla Firefox\firefox.exe`),
+		{Proto: rule.TCP, LocalPort: "22", Iface: "Tailscale"},
+		{Proto: rule.TCP, LocalPort: "3389", RemoteAddr: lan, Iface: "Ethernet"},
+		{Proto: rule.TCP, LocalPort: "445", RemoteAddr: lan},
+		{Action: rule.Deny, LocalPort: "23"},
+		signed(`C:\Program Files\Mozilla Firefox\firefox.exe`, "Mozilla Corporation"),
 		signed(`C:\Program Files\Mozilla Firefox\updater.exe`, "Mozilla Corporation"),
+		signed(`C:\Program Files\Mozilla Firefox\crashreporter.exe`, "Mozilla Corporation"),
 		rule.ForProgram(rule.Allow, `C:\Program Files\Git\usr\bin\ssh.exe`),
 		rule.ForProgram(rule.Deny, `C:\Program Files\Telemetry\reporter.exe`),
 		signed(`C:\Windows\System32\svchost.exe`, "Microsoft Windows"),
+		signed(`C:\Windows\System32\taskhostw.exe`, "Microsoft Windows"),
+		// A fourth program of Windows gets its rule when the demo starts:
+		// see DemoEvents.
+		signed(`C:\Windows\System32\UsoClient.exe`, "Microsoft Windows"),
 	}
 }
 
@@ -45,7 +53,7 @@ func DemoEvents(t *Table, now time.Time) []*Blocked {
 		node     = `C:\Program Files\nodejs\node.exe`
 		notes    = `C:\Program Files\Notes\notes.exe`
 		updater  = `C:\Program Files\Notes\updater.exe`
-		update   = `C:\Windows\System32\MoUsoCoreWorker.exe`
+		update   = `C:\Windows\System32\wermgr.exe`
 	)
 	start := now.Add(-time.Minute)
 	procs := []Proc{
@@ -67,15 +75,19 @@ func DemoEvents(t *Table, now time.Time) []*Blocked {
 		windows = "Microsoft Windows"
 		notesBy = "Notes Software Ltd"
 	)
+	old := now.AddDate(-1, 0, 0) // installed long ago
 	return []*Blocked{
 		// A part of Windows: its publisher is trusted, so it gets a rule
 		// and never shows in the list.
 		{Time: at(-40), PID: 800, App: update, Outbound: true, RemoteAddr: "20.190.160.20", RemotePort: 443, Proto: 6, Signer: windows},
-		{Time: at(-30), PID: 1201, App: updater, Outbound: true, RemoteAddr: "203.0.113.20", RemotePort: 443, Proto: 6, Signer: notesBy},
-		{Time: at(-20), PID: 1101, App: node, Outbound: true, RemoteAddr: "104.16.3.35", RemotePort: 443, Proto: 6, Signer: "OpenJS Foundation"},
-		{Time: at(-19), PID: 1101, App: node, Outbound: true, RemoteAddr: "104.16.3.35", RemotePort: 443, Proto: 6, Signer: "OpenJS Foundation"},
-		{Time: at(-10), PID: 1200, App: notes, Outbound: true, RemoteAddr: "198.51.100.7", RemotePort: 80, Proto: 6, Signer: notesBy},
-		{Time: at(-5), PID: 1000, App: setup, Outbound: true, RemoteAddr: "198.51.100.90", RemotePort: 443, Proto: 6},
-		{Time: at(0), PID: 1002, App: ps, Outbound: true, RemoteAddr: "192.0.2.44", RemotePort: 443, Proto: 6, Signer: windows},
+		// Signed and installed: the publisher is the question.
+		{Time: at(-240), PID: 1200, App: notes, Outbound: true, RemoteAddr: "198.51.100.7", RemotePort: 443, Proto: 6, Signer: notesBy,
+			RemoteName: "sync.notes.example", Created: old},
+		// Just downloaded and not signed: the one to look at first.
+		{Time: at(-5), PID: 1000, App: setup, Outbound: true, RemoteAddr: "198.51.100.90", RemotePort: 443, Proto: 6,
+			RemoteName: "dl.photo-editor.example", Created: now.Add(-4 * time.Minute)},
+		// A tool of Windows that the download started: its publisher is
+		// trusted and it asks all the same.
+		{Time: at(0), PID: 1002, App: ps, Outbound: true, RemoteAddr: "192.0.2.44", RemotePort: 443, Proto: 6, Signer: windows, Created: old},
 	}
 }

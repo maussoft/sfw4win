@@ -1,0 +1,38 @@
+{
+  "RT_GROUP_ICON": {
+    "#1": {
+      "0000": [
+        "icon.png",
+        "icon48.png",
+        "icon32.png",
+        "icon24.png",
+        "icon20.png",
+        "icon16.png"
+      ]
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": "sfw4win-cli.manifest"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.2.2",
+          "product_version": "0.0.2.2"
+        },
+        "info": {
+          "0409": {
+            "FileDescription": "sfw4win command line",
+            "FileVersion": "0.0.2",
+            "OriginalFilename": "sfw4win-cli.exe",
+            "ProductName": "sfw4win",
+            "ProductVersion": "0.0.2"
+          }
+        }
+      }
+    }
+  }
+}

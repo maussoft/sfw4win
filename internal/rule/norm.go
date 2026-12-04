@@ -134,3 +134,17 @@ func maskBits(m [4]byte) (int, error) {
 	}
 	return bits, nil
 }
+
+// NormIface checks the name of a network interface, as Windows shows it
+// in its settings: "Ethernet", "Wi-Fi" or "vEthernet (WSL)". "any" and
+// "*" give the empty string.
+func NormIface(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "*" || strings.EqualFold(s, "any") {
+		return "", nil
+	}
+	if len(s) > 256 || strings.ContainsAny(s, "\"\t\r\n,") {
+		return "", fmt.Errorf("bad interface %q", s)
+	}
+	return s, nil
+}

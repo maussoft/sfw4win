@@ -5,14 +5,15 @@ it is a front end for the Windows Defender Firewall, which is solid but has a
 settings screen (`wf.msc`) that is hard to use. Written in Go with
 [Windigo](https://github.com/rodrigocfd/windigo).
 
-It has two sides. For outgoing connections there is a small window: switch
-on "Block all outgoing connections, unless a rule allows them" and every
-program that is blocked shows up in a list, with a notification, where one
-click allows it. Programs that are signed by a publisher you trust get their
-rule without a question, so that the list stays short. For incoming
-connections there is a command line that works like ufw:
-`sfw4win allow 22/tcp`. The rules it makes are in the window too, where you
-can add and change them.
+It has two sides. For outgoing connections there is a window: choose
+"Block, unless a rule allows it, and ask about new programs" and every
+program that is blocked shows up in a list and in a pop-up by the clock,
+where one click allows or blocks it. Programs that are signed by a publisher
+you trust get their rule without a question, so that the list stays short.
+For incoming connections there is a command line that works like ufw, in a
+program of its own: `sfw4win-cli allow 22/tcp`. The rules it makes are in
+the window too, on a tab of their own, with the network interfaces and the
+programs that listen.
 
 The rules are rules of Windows. They keep working when sfw4win is closed,
 and also when it is no longer there.
@@ -21,27 +22,33 @@ and also when it is no longer there.
 
 - One switch blocks every outgoing connection that no rule allows. Windows
   can do that, but it never tells what it blocked. sfw4win does.
-- A list of the blocked programs: which program, who signed it, what
-  started it, where it wanted to connect to, how often and when. Allow,
-  Block or Dismiss with one click, or a double click to allow.
-- A notification when a program is blocked for the first time. Click it to
-  open the window with that program selected.
+- A list of the programs that wait for you: which program, why it is
+  there (not signed, in Downloads, new today, runs scripts), where it wanted
+  to connect to and when. The ones to check first are on top. Allow, Block
+  or Later with one click.
+- A pop-up by the clock for a program without a rule, with what there is to
+  know about it and the same three buttons. After a choice it tells what
+  was chosen, with Undo.
 - A shield in the notification area: grey while outgoing connections are
   allowed, green while they need a rule, amber while blocked programs wait
   for a rule.
-- Trusted publishers, to keep it quiet. "Allow all from Mozilla Corporation"
-  allows every program with a valid signature of that publisher: the
-  browser, its updater and its crash reporter, also after an update moved
-  them. Windows itself is trusted from the start, so that its own parts do
+- Trusted publishers, to keep it quiet. Allowing a program of Mozilla
+  Corporation allows every program with a valid signature of that
+  publisher: the browser, its updater and its crash reporter, also after an
+  update moved them. Windows itself is trusted from the start, so that its own parts do
   not fill the list. See "Trusted publishers" for what this can and cannot
   do.
-- A command line in the style of ufw for the incoming side: `allow`, `deny`,
+- A command line in the style of ufw for the incoming side, `sfw4win-cli`:
+  `allow`, `deny`,
   `delete`, `default`, `status numbered`, `enable`, `disable`, `reset`.
-- The incoming rules in the window as well: add one for a port, change it
-  with a double click, switch it between allow and block or remove it.
+- The incoming side in the window as well: the rules with their numbers,
+  the network interfaces, and the programs that listen with who can reach
+  them. A form adds a rule for a known service, for a port, or with every
+  part of a rule, and shows the command that does the same.
+- A rule can be for one network interface: only the VPN, or only the cable.
 - Only its own rules. Every rule that sfw4win makes is in the group
   "sfw4win" of the firewall of Windows. It never changes or removes another
-  rule, and `sfw4win reset` takes back everything it did.
+  rule, and `sfw4win-cli reset` takes back everything it did.
 - Follows the light and dark app mode of Windows.
 - Checks for a newer release on request (Check for updates in the menu) and
   installs it, or opens the download page in a portable copy. Nothing is
@@ -55,48 +62,57 @@ Start sfw4win. The window needs the rights of an administrator, to change
 the firewall and to read which connections Windows blocked, so Windows asks
 for them.
 
-Check "Block all outgoing connections, unless a rule allows them". From then
-on a program without a rule cannot connect. Then use the computer as always.
-A program that is blocked appears in the list, with who signed it and which
-programs led to it ("Started by"):
+Choose "Block, unless a rule allows it, and ask about new programs" on the
+tab Outgoing. From then on a program without a rule cannot connect. Then use
+the computer as always. A program that is blocked appears under "Waiting for
+you", with why it is there and where it wanted to connect to. The programs
+that deserve a look first are on top, with a red dot: the ones that nobody
+signed, that are in Downloads or a temporary folder, whose file is new, or
+that run what others give them. For the selected program:
 
-- Allow or Block makes a rule for the program, and it leaves the list.
-- "Allow all from" its publisher makes the publisher trusted. The program,
-  and every other program that the publisher signed, gets an allow rule when
-  it is blocked, without showing in the list. The button is for programs
-  with a valid signature only.
-- Dismiss takes it off the list without a rule. It stays blocked, and it
-  does not come back on the list until sfw4win is started again.
+- Allow lets it connect. When the program has a valid signature, its
+  publisher becomes trusted: the program, and every other program that the
+  publisher signed, gets an allow rule when it is blocked, without waiting
+  in the list. The text next to the buttons tells what Allow will do. The
+  menu of the right mouse button has "Allow only" for the program alone.
+- Block makes a rule that blocks the program. It no longer asks.
+- Later takes it off the list without a rule. It stays blocked, and it is
+  back when it tries again.
 
 The first connection of a program fails: Windows blocks first and tells
 later. Allow the program and let it try again.
 
-The parts of Windows itself do not show in the list. "Microsoft Windows" is
-a trusted publisher from the moment you check the box, so they get their
-rules by themselves. Remove it from the list of rules if you want to decide
-about each of them.
+The same question comes as a pop-up by the clock, so that the window can
+stay closed: the program or its publisher, what it wanted, who signed it,
+where the file is and what started it, with Allow, Block and Later. A
+pop-up does not take the keyboard, and its buttons do nothing in their first
+second, so that typing or clicking in another window cannot allow a program
+by accident. After Allow or Block the pop-up tells what was chosen for a few
+seconds, and Undo takes it back. Later only hides the pop-up: it returns
+when the program tries again. A click next to the buttons opens the window
+with the program selected. "Show a pop-up when a program is blocked" in the
+menu switches the pop-ups off; the list still has everything.
 
-The list "Rules" has all rules of sfw4win. The incoming rules come first:
-the ones of the command line and the ones you add here. Then the trusted
-publishers, and the rules for outgoing connections: the ones you made and
-the ones that were added for a trusted publisher ("signed by"). Allow and
+The parts of Windows itself do not wait in the list. "Microsoft Windows" is
+a trusted publisher from the moment you choose Block, so they get their
+rules by themselves. Remove it from the rules if you want to decide about
+each of them.
+
+The list "Rules" has the trusted publishers, with the programs that got a
+rule through them, and your own rules for outgoing connections. Allow and
 Block turn a rule around and Remove deletes it. Removing a trusted publisher
-also removes the rules that were added for it.
+also removes the rules that were added for it. One program of a trusted
+publisher can be blocked from the menu of the right mouse button.
 
 "Add program" allows a program before it is ever blocked. When the program
 has a valid signature, its publisher becomes trusted and the program gets
-its rule through the publisher, as if you had clicked "Allow all from". A
-program without a signature gets a rule of its own, and so does a program
-that always asks (see "Trusted publishers").
+its rule through the publisher. A program without a signature gets a rule of
+its own, and so does a program that always asks (see "Trusted publishers").
 
-"Add incoming" makes a rule for incoming connections: allow or block, the
-port, the protocol and where the connections come from. It is what
-`sfw4win allow 22/tcp` does. Edit, or a double click, changes such a rule.
-
-While the list of blocked programs is empty, it tells how many blocked
-connections and starts of programs Windows reported so far. Numbers that
-stay at zero while a program cannot connect mean that the log of Windows
-does not reach sfw4win.
+While no program waits, the list tells how many blocked connections and
+starts of programs Windows reported so far. Numbers that stay at zero while
+a program cannot connect mean that the log of Windows does not reach
+sfw4win.
 
 The close button hides the window; the shield in the notification area
 brings it back. Quit is in the menu of the shield and behind "More". After
@@ -107,21 +123,52 @@ in" in the menu switches that on and off.
 Without sfw4win running, the rules still do their work. You only do not see
 what is blocked.
 
+### The window: incoming connections
+
+The tab Incoming is the command line in a window. "Firewall" switches the
+firewall of Windows on and off, and "Incoming" sets what happens to a
+connection that no rule allows: Deny, as a new Windows has it, or Allow.
+
+"Interfaces" lists the network interfaces of the computer with their
+address and whether they are connected. "Rules" has the incoming rules with
+the numbers of `sfw4win-cli status numbered`. Add makes a rule, Edit or a double
+click changes one and Remove deletes it. The form has three tabs:
+
+- Preset: a known service, such as SSH, Remote Desktop, file sharing or a
+  web server.
+- Simple: a port and a protocol.
+- Advanced: also the program, the address that the connections go to and
+  the port that they come from.
+
+On each of them you choose Allow or Deny, the interface that the rule is
+for, and where the connections come from. The links under "From" fill in the
+networks of the interfaces. The form shows the command that makes the same
+rule, which you can copy.
+
+"Listening now" has the programs that wait for incoming connections, the
+port and the addresses they listen on, and who can reach them according to
+the rules: nobody, only this computer, or a network, with the number of the
+rule that lets it in. Allow opens the form with the program and the port
+filled in. Only the rules of sfw4win have a number; when a rule of Windows
+itself or of another program lets the connections in, the list says so.
+
 ### The command line: incoming connections
 
-The commands change the firewall of Windows, so run them in a terminal that
-was started as administrator. `sfw4win status` works in any terminal.
+The commands are in `sfw4win-cli`, a program next to the window. They change
+the firewall of Windows, so run them in a terminal that was started as
+administrator. `sfw4win-cli status` works in any terminal.
 
-    sfw4win status
-    sfw4win allow 22/tcp
-    sfw4win allow 80,443/tcp
-    sfw4win allow 6000:6007/udp
-    sfw4win allow from 192.168.1.0/24 to any port 3389 proto tcp
-    sfw4win deny 23
-    sfw4win status numbered
-    sfw4win delete 2
-    sfw4win delete allow 22/tcp
-    sfw4win default deny incoming
+    sfw4win-cli status
+    sfw4win-cli allow 22/tcp
+    sfw4win-cli allow 80,443/tcp
+    sfw4win-cli allow 6000:6007/udp
+    sfw4win-cli allow from 192.168.1.0/24 to any port 3389 proto tcp
+    sfw4win-cli allow in on Tailscale 22/tcp
+    sfw4win-cli deny 23
+    sfw4win-cli status numbered
+    sfw4win-cli delete 2
+    sfw4win-cli delete allow 22/tcp
+    sfw4win-cli default deny incoming
 
 A new Windows already blocks incoming connections without a rule, so most of
 the time `allow` is all you need. The status looks like the one of ufw:
@@ -130,17 +177,21 @@ the time `allow` is all you need. The status looks like the one of ufw:
 
     To                         Action      From
     --                         ------      ----
-    22/tcp                     ALLOW IN    Anywhere
+    22/tcp on Tailscale        ALLOW IN    Anywhere
     3389/tcp                   ALLOW IN    192.168.1.0/24
     Anywhere                   DENY OUT    C:\tools\app.exe
+
+After `in` or `out`, `on` with the name of a network interface makes the
+rule count for that interface only. The name is the one that Windows gives
+it, as the tab Incoming and `ipconfig` show it.
 
 Rules for outgoing connections and for programs work too, which is what the
 window uses:
 
-    sfw4win default deny outgoing
-    sfw4win allow out from firefox.exe
-    sfw4win deny out from C:\tools\app.exe
-    sfw4win allow out 443/tcp
+    sfw4win-cli default deny outgoing
+    sfw4win-cli allow out from firefox.exe
+    sfw4win-cli deny out from C:\tools\app.exe
+    sfw4win-cli allow out 443/tcp
 
 A program is looked for in the current folder, in the PATH and among the
 installed programs of Windows; the rule gets its full path.
@@ -148,13 +199,13 @@ installed programs of Windows; the rule gets its full path.
 The trusted publishers are there too. The name is the name of the signer as
 the properties of a file show it, and capitals matter:
 
-    sfw4win trust
-    sfw4win trust Mozilla Corporation
-    sfw4win untrust Mozilla Corporation
+    sfw4win-cli trust
+    sfw4win-cli trust Mozilla Corporation
+    sfw4win-cli untrust Mozilla Corporation
 
-`sfw4win reset` removes the rules and the trusted publishers of sfw4win and
+`sfw4win-cli reset` removes the rules and the trusted publishers of sfw4win and
 puts the settings of the firewall back as they were before sfw4win changed
-them. `sfw4win help` lists everything.
+them. `sfw4win-cli help` lists everything.
 
 What differs from ufw:
 
@@ -202,14 +253,14 @@ Signatures" in the properties of a file shows. sfw4win uses it to ask less:
 - Some programs run what others give them: PowerShell, the command prompt,
   script hosts, `curl`, `rundll32`, `msiexec`, Python, Node and the like.
   Who made such a program says little about what it connects for, so these
-  always ask, also when their publisher is trusted. The list shows "always
-  asks" for them.
+  always ask, also when their publisher is trusted, and Allow is for that
+  program only. The list tells so ("Runs scripts").
 - "Microsoft Windows" is the name on the parts of Windows itself, and it is
   trusted from the first time that outgoing connections need a rule. Other
   software of Microsoft (Edge, Office, VS Code) is signed "Microsoft
   Corporation", which is another publisher. A part of Windows that carries
-  yet another name shows in the list like any program, where its publisher
-  can be trusted with one click.
+  yet another name waits in the list like any program, where Allow trusts
+  its publisher.
 - sfw4win has to be running to add the rules.
 
 What it cannot do:
@@ -222,8 +273,8 @@ What it cannot do:
 - An app from the Microsoft Store is often signed as a package and not file
   by file. Such a program shows as not signed.
 
-The column "Started by" tells which programs led to a blocked program, up to
-the one you started. It is there to help you decide and has no rule behind
+"Started by", in the list and in the pop-up, tells which program led to a
+blocked program. It is there to help you decide and has no rule behind
 it: the firewall of Windows knows a program by its path and not by who
 started it. sfw4win only knows it for a program that started while it was
 running, or whose parents still run.
@@ -250,9 +301,10 @@ running, or whose parents still run.
 
 Download `sfw4win-<version>-amd64.msi` from the
 [releases](https://github.com/mevdschee/sfw4win/releases) and run it. It
-installs `sfw4win.exe` in `C:\Program Files\sfw4win`, adds a "sfw4win"
-shortcut to the Start menu and adds that folder to the PATH, so that
-`sfw4win` works in every terminal that is opened afterwards. It installs for
+installs `sfw4win.exe` (the window) and `sfw4win-cli.exe` (the command line)
+in `C:\Program Files\sfw4win`, adds a "sfw4win" shortcut to the Start menu
+and adds that folder to the PATH, so that `sfw4win-cli` works in every
+terminal that is opened afterwards. It installs for
 all users and needs admin rights, because the program runs with those rights
 and has to be where only administrators can change it. Newer versions
 replace older ones. The installer is signed by Maussoft B.V., see "Code
@@ -262,12 +314,15 @@ Uninstalling takes back what sfw4win changed in Windows: its rules, the
 settings of the firewall, the audit policy and its start when you sign in.
 
 To use it without installing, download `sfw4win-<version>-amd64.exe` instead
-and run it from anywhere. It is the same program the installer installs. For
-Windows on ARM there is `sfw4win-<version>-arm64.exe`, a native build that is
-only available as a portable exe; the installer works there too, but runs the
-amd64 build emulated. A portable copy is not in the PATH, Check for updates
-opens the download page instead of installing, and nothing cleans up after
-it: run `sfw4win reset` before you delete it, or its rules stay in the
+and run it from anywhere. It is the same program the installer installs. The
+command line is a download of its own, `sfw4win-cli-<version>-amd64.exe`:
+the window does not need it, and it does not need the window. For Windows on
+ARM there are `sfw4win-<version>-arm64.exe` and
+`sfw4win-cli-<version>-arm64.exe`, native builds that are only available as
+portable exes; the installer works there too, but runs the amd64 build
+emulated. A portable copy is not in the PATH, Check for updates opens the
+download page instead of installing, and nothing cleans up after it: run
+`reset` of the command line before you delete it, or its rules stay in the
 firewall of Windows.
 
 Each release has a `SHA256SUMS` file. To check a download, compare its hash
@@ -285,10 +340,10 @@ anyway"). Do not run a file that is not signed by Maussoft B.V. The source
 and the build script are in this repository, so you can also build the exe
 yourself.
 
-It runs on 64-bit Windows 10 and 11. `sfw4win.exe` is a console program, so
-that its commands behave in a terminal like any other. On Windows 11 24H2 and
-later the window starts without a console. On an older Windows a console
-window shows for a moment when you start sfw4win from the Start menu.
+It runs on 64-bit Windows 10 and 11. It is two programs, so that the window
+never shows a console and the commands behave in a terminal like any other:
+`sfw4win.exe` is the window and `sfw4win-cli.exe` the command line. Up to
+version 0.0.2 the commands were in `sfw4win.exe` itself.
 
 ## Security
 
@@ -323,7 +378,7 @@ window shows for a moment when you start sfw4win from the Start menu.
 
 ## Data
 
-The settings of the window (notifications, the place of the window) are in
+The settings of the window (pop-ups, the tab, the place of the window) are in
 `%APPDATA%\sfw4win\settings.json`. The rules are in the firewall of Windows,
 in the group "sfw4win", where `wf.msc` shows them too. The settings of the
 firewall and of the audit policy from before sfw4win changed them, and the
@@ -339,17 +394,21 @@ Install the tools once:
     sudo apt install jq wixl msitools wine
     go install github.com/tc-hib/go-winres@latest
 
-The icons, manifest (visual styles, DPI awareness, no console for the
-window) and version info are compiled from `winres/` into
-`cmd/sfw4win/rsrc_windows_<arch>.syso`, which is not committed. `run.sh` and
-`release.sh` generate it.
+The icons, manifest (visual styles, DPI awareness) and version info are
+compiled from `winres/` into `rsrc_windows_<arch>.syso` files in
+`cmd/sfw4win` and `cmd/sfw4win-cli`, which are not committed. `run.sh` and
+`release.sh` generate them. The window is built with
+`-ldflags -H=windowsgui`, which is what keeps Windows from giving it a
+console.
 
     go test ./...
     ./run.sh --demo
 
-`run.sh` builds `sfw4win.exe` and runs it with Wine. Wine has no firewall of
-Windows, so the real thing cannot be tried there: `--demo` shows the window
-with made-up rules and blocked programs and touches nothing.
+`run.sh` builds `sfw4win.exe` and `sfw4win-cli.exe` and runs one of them with
+Wine: the window for `--demo`, the command line for a command such as
+`./run.sh help`. Wine has no firewall of Windows, so the real thing cannot be
+tried there: `--demo` shows the window with made-up rules and blocked
+programs and touches nothing.
 `SFW4WIN_THEME=dark ./run.sh --demo` shows the dark colours.
 
 `go test ./...` tests the rules, the command line, the list of blocked
@@ -379,13 +438,13 @@ amber shield.
     ./release.sh msi      # only build the MSI of the current version
 
 `release.sh` needs a clean working tree. It raises the version in
-`winres/winres.json` (`file_version`, as `major.minor.build.revision`; the
-revision goes up on every release), runs the tests, builds
-`dist/sfw4win-<version>-amd64.msi`, the portable
-`dist/sfw4win-<version>-amd64.exe` and `dist/sfw4win-<version>-arm64.exe` and
-`dist/SHA256SUMS`, commits and pushes the version bump and creates the GitHub
-release with those four files. wixl cannot build an arm64 MSI, so arm64 is only
-a portable exe. Besides the build tools above it needs the GitHub CLI (`gh`).
+`winres/winres.json` and `winres/cli.json` (`file_version`, as
+`major.minor.build.revision`; the revision goes up on every release), runs
+the tests, builds `dist/sfw4win-<version>-amd64.msi`, the portable
+`dist/sfw4win-<version>-amd64.exe` and `dist/sfw4win-cli-<version>-amd64.exe`,
+the same two for arm64 and `dist/SHA256SUMS`, commits and pushes the version
+bump and creates the GitHub release with those six files. wixl cannot build
+an arm64 MSI, so arm64 is only portable exes. Besides the build tools above it needs the GitHub CLI (`gh`).
 The installer is defined in `installer/sfw4win.wxs`; `release.sh` adds the
 PATH entry to the MSI, which wixl has no element for. `release.sh` signs the
 exes and the MSI with [ssctl](https://github.com/mevdschee/simplysign-go) and
@@ -412,14 +471,19 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
   what `--demo` shows.
 - `internal/sign`: who signed a program, as Windows checks it: the signature
   in the file itself, or the catalog that lists a part of Windows.
+- `internal/netif`: the network interfaces of the computer.
+- `internal/listen`: the programs that listen, and who can reach them
+  according to the rules.
 - `internal/cli`: the command line.
 - `internal/ui`: the window. `app.go` is the program with its tray icon and
-  menu, `view.go` the controls, the two lists and their buttons,
-  `ruledialog.go` the form of an incoming rule, `rows.go` the texts, `tray.go` the icon, `about.go` the About window and the update,
-  `theme.go` light and dark.
+  menu, `view.go` the window with its tabs, `outgoing.go` and `incoming.go`
+  the two tabs, `ruledialog.go` the form of an incoming rule, `popup.go`
+  the pop-ups by the clock, `rows.go` the texts, `shapes.go` the shield and
+  the dots, `tabs.go` the row of tabs, `tray.go` the icon, `about.go` the
+  About window and the update, `theme.go` light and dark.
 - `internal/startup`: the scheduled task that starts sfw4win at sign-in.
 - `internal/config`, `internal/update`: settings and the update check.
-- `cmd/sfw4win`: the entry point: a command, or the window, which starts
-  itself as administrator.
+- `cmd/sfw4win`: the window, which starts itself as administrator.
+- `cmd/sfw4win-cli`: the command line.
 - `tools/genicon`, `tools/mkico`: render the icon and pack the `.ico` of the
   installer.

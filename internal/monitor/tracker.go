@@ -17,12 +17,22 @@ type Entry struct {
 	Publisher string   // who signed it; empty without a valid signature
 	Tool      bool     // it runs what others give it, see IsTool
 	Chain     []string // the programs that led to it: the one that started it first
+	Root      string   // the program of Windows that the chain starts from, such as Explorer
 	Detail    string   // the services that run in it, when it is a host of services
 	Remote    string   // the other end of the last blocked connection: "1.2.3.4:443"
 	Proto     string   // "TCP"
 	Count     int      // blocked connections
 	First     time.Time
 	Last      time.Time
+
+	// The other end once more, in its parts, and the name that the
+	// program looked up for it when that is known.
+	RemoteAddr string
+	RemotePort int
+	RemoteName string
+	// Created is when the file of the program was made; zero when that
+	// is not known.
+	Created time.Time
 }
 
 // Origin is the program at the start of the chain: what the user, or
@@ -42,6 +52,60 @@ func (e Entry) Key() string { return strings.ToLower(e.Program + "|" + e.Detail)
 // CanTrust reports whether trusting the publisher of the program would
 // allow it.
 func (e Entry) CanTrust() bool { return e.Publisher != "" && !e.Tool }
+
+// NewToday reports whether the file of the program was made in the last
+// day: a download of five to twelve is still new at five past.
+func (e Entry) NewToday(now time.Time) bool {
+	return !e.Created.IsZero() && now.Sub(e.Created) < 24*time.Hour
+}
+
+// Risk tells how much there is to check about the program before it is
+// allowed: the most when nobody signed it, and more when it runs what
+// others give it, when it is where downloads and temporary files are, and
+// when its file is from today. Zero is a signed program that is installed.
+func (e Entry) Risk(now time.Time) int {
+	risk := 0
+	if e.Publisher == "" {
+		risk += 4
+	}
+	if e.Tool {
+		risk += 2
+	}
+	if Place(e.Program) != NoPlace {
+		risk += 2
+	}
+	if e.NewToday(now) {
+		risk++
+	}
+	return risk
+}
+
+// CheckFirst reports whether the program is one to look at before the
+// others.
+func (e Entry) CheckFirst(now time.Time) bool { return e.Risk(now) > 0 }
+
+// Where a program is, when that says something about it.
+const (
+	NoPlace   = ""
+	Downloads = "Downloads"
+	Desktop   = "Desktop"
+	Temp      = "Temp"
+)
+
+// Place tells whether a program is in a folder where programs are not
+// installed: the downloads, the desktop or a folder for temporary files.
+func Place(path string) string {
+	lower := strings.ToLower(strings.ReplaceAll(path, "/", `\`))
+	switch {
+	case strings.Contains(lower, `\downloads\`):
+		return Downloads
+	case strings.Contains(lower, `\temp\`), strings.Contains(lower, `\tmp\`):
+		return Temp
+	case strings.Contains(lower, `\desktop\`):
+		return Desktop
+	}
+	return NoPlace
+}
 
 // Stats counts what was read from the log of Windows since the monitor
 // started. It tells whether the log reaches sfw4win at all.
@@ -81,25 +145,38 @@ func Decide(program, publisher string, rules []rule.Rule, trusted []string) Verd
 	return Undecided
 }
 
+// ToolKind is what a tool does for whoever starts it.
+type ToolKind int
+
+const (
+	NoTool  ToolKind = iota
+	Scripts          // it runs scripts and commands: a shell, a host of scripts, an interpreter
+	Loader           // it runs the code of others: libraries, installers, builds
+	Fetcher          // it connects for others: downloads, uploads, remote sessions
+)
+
 // tools are the programs that connect for whoever starts them: shells,
 // hosts of scripts, downloaders, loaders of the code of others and
 // interpreters. The signature of such a program tells who made it, not
 // what it is made to do now, so a trusted publisher does not allow it.
-var tools = map[string]bool{
-	"cmd.exe": true, "powershell.exe": true, "powershell_ise.exe": true, "pwsh.exe": true,
-	"wscript.exe": true, "cscript.exe": true, "mshta.exe": true, "wmic.exe": true, "hh.exe": true,
-	"rundll32.exe": true, "regsvr32.exe": true, "dllhost.exe": true, "msiexec.exe": true,
-	"installutil.exe": true, "regasm.exe": true, "regsvcs.exe": true, "msbuild.exe": true, "dotnet.exe": true,
-	"certutil.exe": true, "bitsadmin.exe": true, "curl.exe": true, "wget.exe": true,
-	"ftp.exe": true, "tftp.exe": true, "ssh.exe": true, "scp.exe": true, "sftp.exe": true, "telnet.exe": true,
-	"wsl.exe": true, "bash.exe": true, "sh.exe": true,
-	"python.exe": true, "pythonw.exe": true, "python3.exe": true, "node.exe": true, "java.exe": true, "javaw.exe": true,
-	"ruby.exe": true, "perl.exe": true, "php.exe": true,
+var tools = map[string]ToolKind{
+	"cmd.exe": Scripts, "powershell.exe": Scripts, "powershell_ise.exe": Scripts, "pwsh.exe": Scripts,
+	"wscript.exe": Scripts, "cscript.exe": Scripts, "mshta.exe": Scripts, "wmic.exe": Scripts, "hh.exe": Loader,
+	"rundll32.exe": Loader, "regsvr32.exe": Loader, "dllhost.exe": Loader, "msiexec.exe": Loader,
+	"installutil.exe": Loader, "regasm.exe": Loader, "regsvcs.exe": Loader, "msbuild.exe": Loader, "dotnet.exe": Loader,
+	"certutil.exe": Fetcher, "bitsadmin.exe": Fetcher, "curl.exe": Fetcher, "wget.exe": Fetcher,
+	"ftp.exe": Fetcher, "tftp.exe": Fetcher, "ssh.exe": Fetcher, "scp.exe": Fetcher, "sftp.exe": Fetcher, "telnet.exe": Fetcher,
+	"wsl.exe": Scripts, "bash.exe": Scripts, "sh.exe": Scripts,
+	"python.exe": Scripts, "pythonw.exe": Scripts, "python3.exe": Scripts, "node.exe": Scripts, "java.exe": Scripts, "javaw.exe": Scripts,
+	"ruby.exe": Scripts, "perl.exe": Scripts, "php.exe": Scripts,
 }
+
+// Tool tells what kind of tool a program is, or NoTool.
+func Tool(path string) ToolKind { return tools[strings.ToLower(rule.Base(path))] }
 
 // IsTool reports whether a program runs what others give it, so that its
 // publisher says little about its connections.
-func IsTool(path string) bool { return tools[strings.ToLower(rule.Base(path))] }
+func IsTool(path string) bool { return Tool(path) != NoTool }
 
 // Derived is the rule for a program that a trusted publisher signed.
 func Derived(program, publisher string) rule.Rule {
@@ -124,7 +201,7 @@ func Picked(program, publisher string) (r rule.Rule, trust string) {
 type Outcome int
 
 const (
-	Ignored Outcome = iota // nothing to show: incoming, decided, or dismissed
+	Ignored Outcome = iota // nothing to show: incoming, decided, or put off for a moment
 	Seen                   // one more of an entry of the list
 	New                    // a new entry of the list
 	Allow                  // a rule has to be added: see Decide
@@ -133,22 +210,57 @@ const (
 // maxEntries is how long the list of blocked programs gets.
 const maxEntries = 200
 
+// LaterQuiet is how long "Later" keeps a program quiet. After that the
+// program counts as trying again. A program seldom tries once: without
+// this, what it had under way would bring it back at once.
+const LaterQuiet = 30 * time.Second
+
+// Day counts the blocked outgoing connections of a day, as far as
+// sfw4win saw them.
+type Day struct {
+	Blocked int // all of them
+	NoRule  int // of those, the ones of a program that had no rule
+}
+
 // Tracker keeps the list of blocked programs. It is used from one thread.
 type Tracker struct {
 	Procs  *Table
 	Drives Drives
 	// Services names the services that run in a program, or is nil.
 	Services func(pid int) string
+	// Now tells the time, for the tests. Nil is the clock.
+	Now func() time.Time
 
 	entries map[string]*Entry
-	muted   map[string]bool
-	details map[int]string // the services of a program, by its PID
+	quiet   map[string]time.Time // put off with Later, until when
+	details map[int]string       // the services of a program, by its PID
+	day     string               // the day that is counted
+	count   Day
 }
 
 // NewTracker returns a tracker with an empty list.
 func NewTracker() *Tracker {
-	return &Tracker{Procs: NewTable(), Drives: Drives{}, entries: map[string]*Entry{}, muted: map[string]bool{}, details: map[int]string{}}
+	return &Tracker{Procs: NewTable(), Drives: Drives{}, entries: map[string]*Entry{}, quiet: map[string]time.Time{}, details: map[int]string{}}
 }
+
+func (t *Tracker) now() time.Time {
+	if t.Now != nil {
+		return t.Now()
+	}
+	return time.Now()
+}
+
+// today returns the counters of today, and starts anew when the day is
+// another one.
+func (t *Tracker) today() *Day {
+	if day := t.now().Local().Format("2006-01-02"); day != t.day {
+		t.day, t.count = day, Day{}
+	}
+	return &t.count
+}
+
+// Today tells how many outgoing connections were blocked today.
+func (t *Tracker) Today() Day { return *t.today() }
 
 // Blocked takes a blocked connection. With the outcome Allow the returned
 // rule has to be added, and the entry tells for which program; with Seen
@@ -159,28 +271,36 @@ func (t *Tracker) Blocked(ev *Blocked, rules []rule.Rule, trusted []string) (Out
 	}
 	path := t.Drives.Path(ev.App)
 	var chain []string
+	root := ""
 	if p, ok := t.Procs.Lookup(ev.PID, ev.Time); ok && sameProgram(p.Path, path) {
 		if strings.EqualFold(p.Path, path) {
 			path = p.Path // with the capitals of the disk
 		}
-		for _, c := range t.Procs.Chain(ev.PID, ev.Time) {
+		var procs []Proc
+		procs, root = t.Procs.Origin(ev.PID, ev.Time)
+		for _, c := range procs {
 			chain = append(chain, c.Path)
 		}
 	}
-	e := Entry{Program: path, Publisher: ev.Signer, Tool: IsTool(path), Chain: chain,
-		Proto: ProtoName(ev.Proto), Count: 1, First: ev.Time, Last: ev.Time}
+	e := Entry{Program: path, Publisher: ev.Signer, Tool: IsTool(path), Chain: chain, Root: root,
+		Proto: ProtoName(ev.Proto), Count: 1, First: ev.Time, Last: ev.Time,
+		RemoteAddr: ev.RemoteAddr, RemotePort: ev.RemotePort, RemoteName: ev.RemoteName, Created: ev.Created}
 	if ev.RemoteAddr != "" {
 		e.Remote = ev.RemoteAddr
 		if ev.RemotePort > 0 {
 			e.Remote = net.JoinHostPort(ev.RemoteAddr, strconv.Itoa(ev.RemotePort))
 		}
 	}
+	day := t.today()
+	day.Blocked++
 	switch Decide(path, ev.Signer, rules, trusted) {
 	case HasRule:
 		return Ignored, e, rule.Rule{}
 	case Trusted:
+		day.NoRule++
 		return Allow, e, Derived(path, ev.Signer)
 	}
+	day.NoRule++
 	// Windows has many of svchost.exe, each with services of its own.
 	if t.Services != nil && strings.EqualFold(rule.Base(path), "svchost.exe") {
 		detail, known := t.details[ev.PID]
@@ -194,15 +314,22 @@ func (t *Tracker) Blocked(ev *Blocked, rules []rule.Rule, trusted []string) (Out
 		e.Detail = detail
 	}
 	key := e.Key()
-	if t.muted[key] {
-		return Ignored, e, rule.Rule{}
+	if until, ok := t.quiet[key]; ok {
+		if t.now().Before(until) {
+			return Ignored, e, rule.Rule{}
+		}
+		delete(t.quiet, key) // it tries again
 	}
 	if have := t.entries[key]; have != nil {
 		have.Count++
 		have.Last, have.Remote, have.Proto = e.Last, e.Remote, e.Proto
+		have.RemoteAddr, have.RemotePort, have.RemoteName = e.RemoteAddr, e.RemotePort, e.RemoteName
 		have.Publisher = e.Publisher // the file can be another one by now
-		if len(e.Chain) > 0 {
-			have.Chain = e.Chain
+		if !e.Created.IsZero() {
+			have.Created = e.Created
+		}
+		if len(e.Chain) > 0 || e.Root != "" {
+			have.Chain, have.Root = e.Chain, e.Root
 		}
 		return Seen, *have, rule.Rule{}
 	}
@@ -223,13 +350,18 @@ func (t *Tracker) dropOldest() {
 	delete(t.entries, oldest)
 }
 
-// Entries returns the list, the last blocked program first.
+// Entries returns the list: the programs to check first on top, and of
+// the ones with as much to check the last blocked one first.
 func (t *Tracker) Entries() []Entry {
+	now := t.now()
 	out := make([]Entry, 0, len(t.entries))
 	for _, e := range t.entries {
 		out = append(out, *e)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if a, b := out[i].Risk(now), out[j].Risk(now); a != b {
+			return a > b
+		}
 		if !out[i].Last.Equal(out[j].Last) {
 			return out[i].Last.After(out[j].Last)
 		}
@@ -241,11 +373,35 @@ func (t *Tracker) Entries() []Entry {
 // Len is the length of the list.
 func (t *Tracker) Len() int { return len(t.entries) }
 
-// Dismiss takes an entry off the list, and keeps it off until sfw4win
-// starts again: the user does not want to decide now.
-func (t *Tracker) Dismiss(e Entry) {
+// Entry finds an entry of the list by its key.
+func (t *Tracker) Entry(key string) (Entry, bool) {
+	if e := t.entries[key]; e != nil {
+		return *e, true
+	}
+	return Entry{}, false
+}
+
+// Later takes an entry off the list without a rule: the user does not
+// want to decide now. The program stays blocked, and it is back on the
+// list when it tries again.
+func (t *Tracker) Later(e Entry) {
 	delete(t.entries, e.Key())
-	t.muted[e.Key()] = true
+	if len(t.quiet) >= 1024 {
+		clear(t.quiet)
+	}
+	t.quiet[e.Key()] = t.now().Add(LaterQuiet)
+}
+
+// Restore puts an entry back on the list, for the user who takes a
+// decision back.
+func (t *Tracker) Restore(e Entry) {
+	delete(t.quiet, e.Key())
+	if t.entries[e.Key()] == nil {
+		if len(t.entries) >= maxEntries {
+			t.dropOldest()
+		}
+		t.entries[e.Key()] = &e
+	}
 }
 
 // Apply takes the entries off the list that the rules and the trusted

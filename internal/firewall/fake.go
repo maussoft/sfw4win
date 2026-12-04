@@ -14,6 +14,8 @@ type Fake struct {
 	rules    []rule.Rule
 	// Err, when set, is what every change fails with.
 	Err error
+	// Foreign are the rules of Windows that are not of sfw4win.
+	Foreign []Foreign
 }
 
 // NewFake returns a firewall in memory with the settings of a new Windows.
@@ -69,6 +71,10 @@ func (f *Fake) Clear() error {
 	}
 	f.rules = nil
 	return nil
+}
+
+func (f *Fake) Others() ([]Foreign, error) {
+	return append([]Foreign(nil), f.Foreign...), nil
 }
 
 // Disable switches a rule off, as somebody can do in Windows.

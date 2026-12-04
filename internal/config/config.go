@@ -11,9 +11,11 @@ import (
 
 // Settings is everything that is remembered between runs.
 type Settings struct {
-	// Notify shows a notification when a program is blocked for the
-	// first time.
+	// Notify shows a pop-up when a program without a rule is blocked.
 	Notify bool `json:"notify"`
+	// Tab is the tab that the window showed last: 0 is the one of
+	// outgoing connections, 1 the one of incoming connections.
+	Tab int `json:"tab,omitempty"`
 	// TrayHint tells that the user was told once that closing the window
 	// leaves sfw4win running in the notification area.
 	TrayHint bool `json:"trayHint,omitempty"`

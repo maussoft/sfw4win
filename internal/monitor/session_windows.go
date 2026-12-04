@@ -21,6 +21,7 @@ type Session struct {
 
 	mu       sync.Mutex
 	lastSnap time.Time
+	names    names
 
 	blocked, started, unread atomic.Int64
 }
@@ -69,7 +70,10 @@ func Start(tr *Tracker, store firewall.Store, onBlocked func(*Blocked)) (*Sessio
 			}
 			// Who signed the program. Checking reads the whole file, so
 			// it is done here and not where the window waits for it.
-			e.Signer = sign.Publisher(tr.Drives.Path(e.App))
+			path := tr.Drives.Path(e.App)
+			e.Signer = sign.Publisher(path)
+			e.Created = created(path)
+			e.RemoteName = s.names.lookup(e.RemoteAddr)
 			onBlocked(e)
 		}
 	})

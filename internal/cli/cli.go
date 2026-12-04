@@ -1,8 +1,8 @@
 // Package cli is the command line of sfw4win, which works like ufw:
 //
-//	sfw4win status
-//	sfw4win allow 22/tcp
-//	sfw4win default deny incoming
+//	sfw4win-cli status
+//	sfw4win-cli allow 22/tcp
+//	sfw4win-cli default deny incoming
 //
 // It has no Windows in it: the firewall comes in through Env, and the
 // tests use one in memory.
@@ -37,13 +37,17 @@ type Env struct {
 	RemoveAutostart func() error
 }
 
-// Usage is the help text.
-const Usage = `Usage: sfw4win [--force] COMMAND
+// Name is the name of the program of the command line, for the texts that
+// tell what to type. The window is another program: sfw4win.
+const Name = "sfw4win-cli"
 
-Without a command sfw4win opens its window, which shows the outgoing
-connections that were blocked. The commands are for incoming connections,
-in the style of ufw. They change the firewall of Windows, so run them from
-a terminal that was started as administrator.
+// Usage is the help text.
+const Usage = `Usage: ` + Name + ` [--force] COMMAND
+
+The commands are for incoming connections, in the style of ufw. They change
+the firewall of Windows, so run them from a terminal that was started as
+administrator. The window is another program, sfw4win: it shows the
+outgoing connections that were blocked, and these rules too.
 
 Commands:
  status                          show the firewall and the rules of sfw4win
@@ -74,8 +78,14 @@ A rule (ARGS) is one of:
 Incoming (in) is the default. A program can stand in the place of the
 address of this computer: "deny out from app.exe".
 
+After in or out, "on INTERFACE" makes the rule count for one network
+interface only, by the name that Windows gives it:
+ allow in on Ethernet 22/tcp
+ allow in on "vEthernet (WSL)" from 172.20.0.0/20
+ allow in on Tailscale           everything that comes in there
+
 A publisher is the name of the signer of a program, as the properties of
-its file show it: sfw4win trust Mozilla Corporation. While the window of
+its file show it: ` + Name + ` trust Mozilla Corporation. While the window of
 sfw4win runs, a blocked program with a valid signature of a trusted
 publisher gets an allow rule without a question.
 
@@ -83,7 +93,7 @@ publisher gets an allow rule without a question.
 `
 
 const (
-	needAdmin  = "You need to be an administrator for this. Run sfw4win from a terminal that was started as administrator."
+	needAdmin  = "You need to be an administrator for this. Run " + Name + " from a terminal that was started as administrator."
 	proceedYes = "y"
 )
 
@@ -100,7 +110,7 @@ func Run(env Env, args []string) int {
 		}
 	}
 	if len(words) == 0 {
-		return c.fail("no command given, see \"sfw4win help\"")
+		return c.fail("no command given, see \"" + Name + " help\"")
 	}
 	cmd, rest := strings.ToLower(words[0]), words[1:]
 	var err error
@@ -130,7 +140,7 @@ func Run(env Env, args []string) int {
 	case "uninstall":
 		err = c.uninstall(rest)
 	default:
-		err = fmt.Errorf("unknown command %q, see \"sfw4win help\"", words[0])
+		err = fmt.Errorf("unknown command %q, see \"%s help\"", words[0], Name)
 	}
 	if err != nil {
 		if firewall.IsAccessDenied(err) {
@@ -215,7 +225,7 @@ func (c *command) add(action string, words []string) error {
 
 func (c *command) delete(words []string) error {
 	if len(words) == 0 {
-		return fmt.Errorf("delete what? Give a rule, or its number in \"sfw4win status numbered\"")
+		return fmt.Errorf("delete what? Give a rule, or its number in \"%s status numbered\"", Name)
 	}
 	if n, err := strconv.Atoi(words[0]); err == nil {
 		if err := noMore(words[1:]); err != nil {
@@ -240,7 +250,7 @@ func (c *command) delete(words []string) error {
 	}
 	action := strings.ToLower(words[0])
 	if action != "allow" && action != "deny" {
-		return fmt.Errorf("delete what? Give a rule, as in \"sfw4win delete allow 22/tcp\", or its number")
+		return fmt.Errorf("delete what? Give a rule, as in \"%s delete allow 22/tcp\", or its number", Name)
 	}
 	r, err := c.parse(action, words[1:])
 	if err != nil {
@@ -272,7 +282,7 @@ func (c *command) delete(words []string) error {
 
 func (c *command) setDefault(words []string) error {
 	if len(words) == 0 {
-		return fmt.Errorf("default what? Use \"sfw4win default allow|deny [incoming|outgoing]\"")
+		return fmt.Errorf("default what? Use \"%s default allow|deny [incoming|outgoing]\"", Name)
 	}
 	var a rule.Action
 	switch strings.ToLower(words[0]) {
@@ -305,7 +315,7 @@ func (c *command) setDefault(words []string) error {
 	fmt.Fprintf(c.Out, "Default %s policy changed to '%s'\n(be sure to update your rules accordingly)\n", name, a)
 	if after, _ := c.Manager.Publishers(); len(after) > len(before) {
 		// The first time that outgoing connections need a rule.
-		fmt.Fprintf(c.Out, "Publisher '%s' is trusted, so that Windows itself keeps working\n(see \"sfw4win help\" for trust and untrust)\n", firewall.WindowsPublisher)
+		fmt.Fprintf(c.Out, "Publisher '%s' is trusted, so that Windows itself keeps working\n(see \"%s help\" for trust and untrust)\n", firewall.WindowsPublisher, Name)
 	}
 	return nil
 }
@@ -340,7 +350,7 @@ func (c *command) trust(words []string) error {
 
 func (c *command) untrust(words []string) error {
 	if len(words) == 0 {
-		return fmt.Errorf("untrust whom? Give the name of a publisher, see \"sfw4win trust\"")
+		return fmt.Errorf("untrust whom? Give the name of a publisher, see \"%s trust\"", Name)
 	}
 	found, err := c.Manager.Untrust(strings.Join(words, " "))
 	if err != nil {
@@ -477,6 +487,9 @@ func (c *command) status(words []string) error {
 	rows := [][3]string{{"To", "Action", "From"}, {"--", "------", "----"}}
 	for _, r := range rules {
 		to, action, from := r.Columns()
+		if r.Iface != "" {
+			to += " on " + r.Iface // as ufw shows it
+		}
 		rows = append(rows, [3]string{to, action, from})
 	}
 	widths := [2]int{26, 11}

@@ -278,3 +278,64 @@ func TestNote(t *testing.T) {
 		t.Errorf("Name = %q, want %q", got, want)
 	}
 }
+
+func TestInterfaceRules(t *testing.T) {
+	m := NewManager(NewFake(), &MemStore{})
+	lan := parse(t, rule.Allow, "in", "on", "Ethernet", "22/tcp")
+	vpn := parse(t, rule.Allow, "in", "on", "Tailscale", "22/tcp")
+	add(t, m, lan, Added)
+	add(t, m, vpn, Added) // the same port on another interface is another rule
+	add(t, m, lan, Exists)
+	deny := lan
+	deny.Action = rule.Deny
+	add(t, m, deny, Updated)
+	want := []string{"deny in on Ethernet proto tcp to any port 22", "allow in on Tailscale proto tcp to any port 22"}
+	if got := specs(t, m); !reflect.DeepEqual(got, want) {
+		t.Fatalf("rules %q, want %q", got, want)
+	}
+	if found, err := m.Delete(vpn); err != nil || !found {
+		t.Errorf("Delete = %v, %v", found, err)
+	}
+	if got := specs(t, m); len(got) != 1 {
+		t.Errorf("rules %q", got)
+	}
+}
+
+func TestForeign(t *testing.T) {
+	const svchost = `C:\Windows\System32\svchost.exe`
+	tests := []struct {
+		f       Foreign
+		program string
+		proto   rule.Proto
+		port    int
+		want    bool
+	}{
+		{Foreign{Program: `C:\apps\Spotify.exe`}, `c:\apps\spotify.exe`, rule.UDP, 57621, true},
+		{Foreign{Program: `C:\apps\Spotify.exe`, Proto: rule.TCP}, `C:\apps\Spotify.exe`, rule.UDP, 57621, false},
+		{Foreign{Program: `C:\apps\Spotify.exe`}, `C:\apps\other.exe`, rule.UDP, 57621, false},
+		{Foreign{Proto: rule.TCP, Ports: "80,443"}, `C:\apps\web.exe`, rule.TCP, 443, true},
+		{Foreign{Proto: rule.TCP, Ports: "80,443"}, `C:\apps\web.exe`, rule.TCP, 8080, false},
+		{Foreign{Program: "System", Proto: rule.TCP, Ports: "445"}, "System", rule.TCP, 445, true},
+		{Foreign{Program: svchost, Service: "termservice", Proto: rule.TCP, Ports: "3389"}, svchost, rule.TCP, 3389, true},
+		// A rule for one service of a host of services, without a port.
+		{Foreign{Program: svchost, Service: "dnscache", Proto: rule.UDP}, svchost, rule.UDP, 5353, false},
+		// A rule for everything, and ports that have a name and no number.
+		{Foreign{}, `C:\apps\web.exe`, rule.TCP, 80, true},
+		{Foreign{Program: svchost, Proto: rule.TCP, Ports: "RPC"}, svchost, rule.TCP, 49670, false},
+	}
+	for _, tt := range tests {
+		if got := tt.f.Admits(tt.program, tt.proto, tt.port); got != tt.want {
+			t.Errorf("%+v admits %s %d/%s: %v, want %v", tt.f, tt.program, tt.port, tt.proto, got, tt.want)
+		}
+	}
+	for list, want := range map[string]bool{"22": true, "80,22": true, "20-25": true, "6000-6007, 22": true, "": false, "*": false, "220": false, "23-30": false, "RPC": false} {
+		if got := HasPort(list, 22); got != want {
+			t.Errorf("HasPort(%q, 22) = %v, want %v", list, got, want)
+		}
+	}
+	fw := NewFake()
+	fw.Foreign = []Foreign{{Name: "Spotify Music"}}
+	if got, err := NewManager(fw, &MemStore{}).Others(); err != nil || len(got) != 1 || got[0].Name != "Spotify Music" {
+		t.Errorf("Others = %+v, %v", got, err)
+	}
+}

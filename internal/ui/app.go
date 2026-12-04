@@ -5,6 +5,7 @@ package ui
 import (
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,7 +13,9 @@ import (
 
 	"github.com/mevdschee/sfw4win/internal/config"
 	"github.com/mevdschee/sfw4win/internal/firewall"
+	"github.com/mevdschee/sfw4win/internal/listen"
 	"github.com/mevdschee/sfw4win/internal/monitor"
+	"github.com/mevdschee/sfw4win/internal/netif"
 	"github.com/mevdschee/sfw4win/internal/rule"
 	"github.com/mevdschee/sfw4win/internal/sign"
 	"github.com/mevdschee/sfw4win/internal/startup"
@@ -52,8 +55,6 @@ const (
 	reloadTicks = 5
 	glanceTicks = 15
 
-	// Between two notifications is at least this long.
-	balloonGap = 5 * time.Second
 	// The monitor is tried again this long after it failed to start.
 	monitorRetry = 30 * time.Second
 )
@@ -91,6 +92,13 @@ type App struct {
 	stale    bool   // something changed the firewall since
 	unwatch  func() // stops Windows telling so
 
+	// What the tab of incoming connections shows next to the rules: the
+	// network interfaces, the programs that listen, and the rules of
+	// Windows that let connections in and are not of sfw4win.
+	ifaces    []netif.Interface
+	listeners []listen.Listener
+	others    []firewall.Foreign
+
 	// What other goroutines need to reach the window.
 	hwnd    atomic.Uintptr
 	queueMu sync.Mutex
@@ -98,15 +106,13 @@ type App struct {
 
 	tray    tray
 	view    view
+	popups  popups
 	showMsg co.WM // asks to show the window
 
-	ticks       int
-	dirty       bool      // the lists have to be shown again
-	lastBalloon time.Time // when the last notification was shown
-	missed      int       // blocked programs that got no notification yet
-	balloonKey  string    // the entry of the last notification
-	autostart   int       // 0 not known, 1 off, 2 on
-	quitting    bool
+	ticks     int
+	dirty     bool // the lists have to be shown again
+	autostart int  // 0 not known, 1 off, 2 on
+	quitting  bool
 }
 
 // Run shows the window and the tray icon. It returns the exit code when
@@ -140,7 +146,7 @@ func Run(version string, opts Options) int {
 	o := ui.OptsMain().
 		Title(appName).
 		ClassName(class).
-		Size(ui.Dpi(900, 640)).
+		Size(ui.Dpi(980, 720)).
 		Style(co.WS_CAPTION | co.WS_SYSMENU | co.WS_CLIPCHILDREN | co.WS_BORDER |
 			co.WS_MINIMIZEBOX | co.WS_MAXIMIZEBOX | co.WS_SIZEBOX).
 		CmdShow(cmdShow)
@@ -149,6 +155,7 @@ func Run(version string, opts Options) int {
 		o.ClassIconId(iconApp)
 	}
 	a.wnd = ui.NewMain(o)
+	a.popups.init(a)
 	a.view.build(a)
 	a.events()
 	return a.wnd.RunAsMain()
@@ -230,10 +237,8 @@ func (a *App) events() {
 		a.wnd.UiThread(func() { // after the window is shown
 			a.runQueue()
 			if !a.opts.Autostart {
-				// Once more: Windows ignores how a program shows its
-				// window the first time when the program that started
-				// it asked for a hidden one, as is done to start as
-				// administrator.
+				// In front: a program that started itself again as
+				// administrator does not always get there by itself.
 				a.showWindow()
 			}
 		})
@@ -249,7 +254,6 @@ func (a *App) events() {
 			a.showWindow()
 		case ninBalloonClick:
 			a.showWindow()
-			a.view.selectBlocked(a.balloonKey)
 		case wmRButtonUp, wmContextMenu:
 			pt, _ := win.GetCursorPos()
 			a.menu(pt, true)
@@ -289,7 +293,6 @@ func (a *App) events() {
 			a.cfg.TrayHint = true
 			a.saveSettings()
 			a.tray.balloon(appName+" keeps running", "Its icon, a shield, is in the notification area. Quit is in the menu of the icon.")
-			a.lastBalloon = time.Now()
 		}
 	})
 	on.Wm(co.WM_QUERYENDSESSION, func(ui.Wm) uintptr { return 1 })
@@ -307,27 +310,19 @@ func (a *App) events() {
 		}
 	})
 	on.WmGetMinMaxInfo(func(p ui.WmGetMinMaxInfo) {
-		p.Info().PtMinTrackSize = win.POINT{X: int32(ui.DpiX(680)), Y: int32(ui.DpiY(480))}
+		p.Info().PtMinTrackSize = win.POINT{X: int32(ui.DpiX(760)), Y: int32(ui.DpiY(640))}
 	})
 	on.WmEraseBkgnd(func(p ui.WmEraseBkgnd) int {
-		if rc, err := a.wnd.Hwnd().GetClientRect(); err == nil {
-			fillRect(uintptr(p.Hdc()), rc, colors.dialog)
-		}
+		a.view.erase(uintptr(p.Hdc()))
 		return 1
 	})
-	on.WmCtlColorStatic(func(p ui.WmCtlColor) win.HBRUSH {
-		procSetTextColor.Call(uintptr(p.Hdc()), uintptr(colors.text))
-		procSetBkColor.Call(uintptr(p.Hdc()), uintptr(colors.dialog))
-		return win.HBRUSH(solidBrush(colors.dialog))
-	})
-	on.WmCtlColorBtn(func(p ui.WmCtlColor) win.HBRUSH {
-		procSetBkColor.Call(uintptr(p.Hdc()), uintptr(colors.dialog))
-		return win.HBRUSH(solidBrush(colors.dialog))
-	})
+	on.WmCtlColorStatic(func(p ui.WmCtlColor) win.HBRUSH { return a.view.looks.brush(p, &colors) })
+	on.WmCtlColorBtn(func(p ui.WmCtlColor) win.HBRUSH { return a.view.looks.brush(p, &colors) })
 	for _, msg := range []co.WM{wmSettingChange, co.WM_SYSCOLORCHANGE, co.WM_THEMECHANGED} {
 		on.Wm(msg, func(p ui.Wm) uintptr {
 			if loadTheme() {
-				themeWindow(a.wnd.Hwnd())
+				a.view.themed()
+				a.popups.themed()
 			}
 			return a.wnd.Hwnd().DefWindowProc(p.Msg, p.WParam, p.LParam)
 		})
@@ -347,6 +342,7 @@ func (a *App) events() {
 			a.session.Stop() // Windows no longer has to log for sfw4win
 			a.session = nil
 		}
+		a.popups.closeAll()
 		a.tray.remove()
 		a.view.destroy()
 		a.hwnd.Store(0)
@@ -477,7 +473,30 @@ func (a *App) reload() {
 		}
 	}
 	a.watch()
+	if a.view.tab == tabIncoming {
+		a.look(true)
+	}
 	a.show()
+}
+
+// look reads what the tab of incoming connections shows next to the
+// rules: the network interfaces and the programs that listen. With all
+// it reads the rules of Windows that are not of sfw4win too, which tell
+// whether something else lets connections in to a program. That takes a
+// moment, so it is not done every time.
+func (a *App) look(all bool) {
+	if a.opts.Demo {
+		a.ifaces, a.listeners = netif.Demo(), listen.Group(listen.Demo())
+		return
+	}
+	a.ifaces, _ = netif.List()
+	sockets, _ := listen.List()
+	a.listeners = listen.Group(sockets)
+	if all && a.fwErr == nil {
+		if others, err := a.mgr.Others(); err == nil {
+			a.others = others
+		}
+	}
 }
 
 // watch starts reading the log of Windows when outgoing connections are
@@ -531,42 +550,18 @@ func (a *App) blocked(ev *monitor.Blocked) {
 	switch out {
 	case monitor.New:
 		a.dirty = true
-		a.notify(e)
+		a.popups.want(e)
 		a.showTray()
 	case monitor.Seen:
+		// It tries again: the pop-up that Later hid is back.
 		a.dirty = true
+		a.popups.want(e)
 	}
-}
-
-// notify shows a notification for a program that was blocked for the
-// first time. When they come fast, the next ones are counted and shown
-// together later.
-func (a *App) notify(e monitor.Entry) {
-	if !a.cfg.Notify || a.opts.Demo {
-		return
-	}
-	if fg, _, _ := procGetForegroundWindow.Call(); win.HWND(fg) == a.wnd.Hwnd() && a.visible() {
-		return // the user is looking at the list
-	}
-	if time.Since(a.lastBalloon) < balloonGap {
-		a.missed++
-		return
-	}
-	a.tray.balloon(blockedTitle(e), blockedText(e))
-	a.lastBalloon, a.balloonKey, a.missed = time.Now(), e.Key(), 0
 }
 
 // tick runs every second.
 func (a *App) tick() {
 	a.ticks++
-	if a.missed > 0 && time.Since(a.lastBalloon) >= balloonGap {
-		title := "Blocked: 1 more program"
-		if a.missed > 1 {
-			title = "Blocked: " + itoa(a.missed) + " more programs"
-		}
-		a.tray.balloon(title, "Click to allow or block them.")
-		a.lastBalloon, a.balloonKey, a.missed = time.Now(), "", 0
-	}
 	if a.ticks%reloadTicks == 0 && !a.stale && a.fwErr == nil {
 		// The command line can change the trusted publishers, and that
 		// is not something that Windows tells.
@@ -581,6 +576,11 @@ func (a *App) tick() {
 		}
 	}
 	visible, watched := a.visible(), a.unwatch != nil
+	if visible && a.view.tab == tabIncoming && a.ticks%reloadTicks == 0 {
+		// Programs start and stop listening, and networks come and go.
+		a.look(false)
+		a.dirty = true
+	}
 	switch {
 	case a.stale:
 		a.reload()
@@ -613,6 +613,7 @@ func (a *App) show() {
 		return
 	}
 	a.view.show()
+	a.popups.sync()
 	a.showTray()
 }
 
@@ -635,13 +636,14 @@ func (a *App) showTray() {
 
 // --- what the user does ---
 
-// setBlocking switches "block all outgoing connections" on or off.
+// setBlocking switches "block outgoing connections without a rule" on or
+// off.
 func (a *App) setBlocking(on bool) {
 	action := rule.Allow
 	if on {
 		action = rule.Deny
-		text := "From now on a program can only connect when a rule allows it.\n\n" +
-			"A program that is blocked appears in the list, where you can allow it. Its first connection fails."
+		text := "From now on a program can only connect out when a rule allows it.\n\n" +
+			"A program without a rule is blocked. It then waits in the list and in a pop-up, where you allow or block it. Its first connection fails."
 		if a.mgr.TrustsWindows() {
 			text += "\n\nThe programs of Windows itself get their rule without a question, because \"" + firewall.WindowsPublisher +
 				"\" is a trusted publisher. Tools such as PowerShell are the exception: they always ask."
@@ -697,9 +699,68 @@ func (a *App) addProgram(path string) {
 	a.addRule(r)
 }
 
+// setEnabled switches the firewall of Windows on or off.
+func (a *App) setEnabled(on bool) {
+	if !on {
+		text := "Switch the firewall of Windows off?\n\n" +
+			"Nothing is blocked then: every program can connect out, and everything can connect to the programs that listen."
+		if a.msgBox(text, co.MB_OKCANCEL|co.MB_ICONEXCLAMATION|co.MB_DEFBUTTON2) != co.ID_OK {
+			a.show()
+			return
+		}
+	}
+	if err := a.mgr.SetEnabled(on); err != nil {
+		a.failed("Could not change the firewall of Windows.", err)
+	}
+	a.monTry = time.Time{}
+	a.reload()
+}
+
+// setIncoming sets what happens to an incoming connection without a rule.
+func (a *App) setIncoming(action rule.Action) {
+	if action == a.settings.Default(rule.In) && !a.settings.Mixed() {
+		return
+	}
+	if action == rule.Allow {
+		text := "Let incoming connections in, unless a rule denies them?\n\n" +
+			"Every program that listens can then be reached from the networks that this computer is in."
+		if a.msgBox(text, co.MB_OKCANCEL|co.MB_ICONEXCLAMATION|co.MB_DEFBUTTON2) != co.ID_OK {
+			a.show()
+			return
+		}
+	}
+	if err := a.mgr.SetDefault(rule.In, action); err != nil {
+		a.failed("Could not change the firewall of Windows.", err)
+	}
+	a.reload()
+}
+
+// interfaces are the network interfaces as they are now, for the form of
+// a rule.
+func (a *App) interfaces() []netif.Interface {
+	if a.opts.Demo {
+		a.ifaces = netif.Demo()
+	} else if list, err := netif.List(); err == nil {
+		a.ifaces = list
+	}
+	return a.ifaces
+}
+
 // addIncoming asks for an incoming rule and adds it.
 func (a *App) addIncoming() {
-	if r, ok := editIncoming(a.wnd, "New incoming rule", rule.Rule{Proto: rule.TCP}); ok {
+	if r, ok := ruleDialog(a.wnd, "Add incoming rule", "&Add", ruleForm{tab: formSimple, proto: rule.TCP}, a.interfaces()); ok {
+		a.addRule(r)
+	}
+}
+
+// allowListener asks for an incoming rule for a program that listens,
+// with the program and its port filled in.
+func (a *App) allowListener(l listen.Listener) {
+	f := ruleForm{tab: formAdvanced, ports: itoa(l.Port), proto: l.Proto}
+	if strings.Contains(l.Program, `\`) {
+		f.program = l.Program
+	}
+	if r, ok := ruleDialog(a.wnd, "Add incoming rule", "&Add", f, a.interfaces()); ok {
 		a.addRule(r)
 	}
 }
@@ -707,7 +768,7 @@ func (a *App) addIncoming() {
 // editRule shows the form of an incoming rule and puts what comes out of
 // it in the place of the rule.
 func (a *App) editRule(old rule.Rule) {
-	r, ok := editIncoming(a.wnd, "Incoming rule", old)
+	r, ok := ruleDialog(a.wnd, "Edit incoming rule", "&Save", formFor(old), a.interfaces())
 	if !ok || (r.Equal(old) && !old.Disabled) {
 		return
 	}
@@ -722,13 +783,55 @@ func (a *App) editRule(old rule.Rule) {
 	a.addRule(r)
 }
 
-// trust makes a publisher trusted. The blocked programs that it signed
-// get their rule at once, and the ones that come later without a question.
-func (a *App) trust(name string) {
-	if _, err := a.mgr.Trust(name); err != nil {
-		a.failed("Could not trust the publisher.", err)
+// choose makes the choice of the user for a program that waits: a rule
+// that allows or blocks it. Allowing a program whose publisher can be
+// trusted trusts the publisher, and with it every program that it
+// signed, unless only the program is to be allowed. It returns what was
+// chosen, for taking it back.
+func (a *App) choose(e monitor.Entry, action rule.Action, programOnly bool) (choice, bool) {
+	c := choice{entry: e, action: action}
+	if action == rule.Allow && e.CanTrust() && !programOnly {
+		added, err := a.mgr.Trust(e.Publisher)
+		if err != nil {
+			a.failed("Could not trust the publisher.", err)
+			a.reload()
+			return c, false
+		}
+		// Reading the firewall again gives the program its rule.
+		c.publisher, c.wasTrusted = e.Publisher, !added
+	} else if _, err := a.mgr.Add(rule.ForProgram(action, e.Program)); err != nil {
+		a.failed("Could not add the rule.", err)
+		a.reload()
+		return c, false
 	}
 	a.reload()
+	return c, true
+}
+
+// undo takes a choice back: the program has no rule again, and waits.
+func (a *App) undo(c choice) {
+	var err error
+	switch {
+	case c.publisher != "" && !c.wasTrusted:
+		_, err = a.mgr.Untrust(c.publisher) // with the rules of its programs
+	case c.publisher != "":
+		_, err = a.mgr.Delete(monitor.Derived(c.entry.Program, c.publisher))
+	default:
+		_, err = a.mgr.Delete(rule.ForProgram(c.action, c.entry.Program))
+	}
+	if err != nil {
+		a.failed("Could not take it back.", err)
+	}
+	a.tracker.Restore(c.entry)
+	a.reload()
+}
+
+// later takes a program that waits off the list without a rule. It stays
+// blocked, and is back when it tries again.
+func (a *App) later(e monitor.Entry) {
+	a.tracker.Later(e)
+	a.popups.forget(e.Key())
+	a.show()
 }
 
 // untrust takes a publisher out, with the rules that were added for it.
@@ -763,12 +866,6 @@ func (a *App) removeRule(r rule.Rule) {
 		a.failed("Could not remove the rule.", err)
 	}
 	a.reload()
-}
-
-// dismiss takes a blocked program off the list without a rule.
-func (a *App) dismiss(e monitor.Entry) {
-	a.tracker.Dismiss(e)
-	a.show()
 }
 
 // startsAtSignIn reports whether Windows starts sfw4win when a user signs
@@ -824,8 +921,8 @@ func (a *App) menu(pos win.POINT, fromTray bool) {
 		items = append(items, menuItem{id: cmdOpen, text: "&Open " + appName, enabled: true, bold: true}, menuItem{})
 	}
 	items = append(items,
-		menuItem{id: cmdBlocking, text: "&Block all outgoing connections", enabled: a.fwErr == nil, checked: a.view.blockingChecked()},
-		menuItem{id: cmdNotify, text: "Show &notifications", enabled: true, checked: a.cfg.Notify},
+		menuItem{id: cmdBlocking, text: "&Block outgoing connections without a rule", enabled: a.fwErr == nil, checked: a.view.blockingChecked()},
+		menuItem{id: cmdNotify, text: "Show a &pop-up when a program is blocked", enabled: true, checked: a.cfg.Notify},
 		menuItem{id: cmdAutostart, text: "&Start when I sign in", enabled: true, checked: a.startsAtSignIn()},
 		menuItem{},
 		menuItem{id: cmdUpdate, text: "&Check for updates...", enabled: true},

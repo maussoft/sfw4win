@@ -29,6 +29,14 @@ var (
 	procSysStringLen      = oleaut32.NewProc("SysStringLen")
 	procVariantClear      = oleaut32.NewProc("VariantClear")
 
+	procSafeArrayCreateVector = oleaut32.NewProc("SafeArrayCreateVector")
+	procSafeArrayPutElement   = oleaut32.NewProc("SafeArrayPutElement")
+	procSafeArrayGetElement   = oleaut32.NewProc("SafeArrayGetElement")
+	procSafeArrayGetLBound    = oleaut32.NewProc("SafeArrayGetLBound")
+	procSafeArrayGetUBound    = oleaut32.NewProc("SafeArrayGetUBound")
+	procSafeArrayGetDim       = oleaut32.NewProc("SafeArrayGetDim")
+	procSafeArrayDestroy      = oleaut32.NewProc("SafeArrayDestroy")
+
 	iidDispatch    = windows.GUID{Data1: 0x00020400, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
 	iidEnumVariant = windows.GUID{Data1: 0x00020404, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
 	iidNull        windows.GUID
@@ -62,6 +70,7 @@ const (
 	vtBstr     = 8
 	vtDispatch = 9
 	vtBool     = 11
+	vtVariant  = 12
 	vtUnknown  = 13
 	vtI1       = 16
 	vtUI1      = 17
@@ -71,6 +80,7 @@ const (
 	vtUI8      = 21
 	vtInt      = 22
 	vtUint     = 23
+	vtArray    = 0x2000 // a list of the kind that it is combined with
 
 	hrDispException = 0x80020009
 	hrAccessDenied  = 0x80070005
@@ -199,18 +209,21 @@ type dispParams struct {
 	nNamed    uint32
 }
 
-// invoke calls a member. The arguments can be a bool, an int, a string
-// and a *dispatch; the result is one of those, an unknown or nil. An
-// object in the result is the caller's to release.
+// invoke calls a member. The arguments can be a bool, an int, a string, a
+// list of strings and a *dispatch; the result is one of those, an unknown
+// or nil. An object in the result is the caller's to release.
 func (d *dispatch) invoke(what string, id int32, flags uintptr, args []any) (any, error) {
 	if d == nil || d.p == 0 {
 		return nil, fmt.Errorf("%s: no object", what)
 	}
 	vars := make([]variant, len(args))
-	var strs []uintptr
+	var strs, lists []uintptr
 	defer func() {
 		for _, s := range strs {
 			procSysFreeString.Call(s)
+		}
+		for _, l := range lists {
+			procSafeArrayDestroy.Call(l)
 		}
 	}()
 	for i, arg := range args {
@@ -231,6 +244,13 @@ func (d *dispatch) invoke(what string, id int32, flags uintptr, args []any) (any
 			}
 			strs = append(strs, s)
 			v.vt, v.val = vtBstr, uint64(s)
+		case []string:
+			list, err := stringList(a)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", what, err)
+			}
+			lists = append(lists, list)
+			v.vt, v.val = vtArray|vtVariant, uint64(list)
 		case *dispatch:
 			v.vt, v.val = vtDispatch, uint64(a.p)
 		default:
@@ -279,10 +299,79 @@ func bstrString(s uintptr) string {
 	return windows.UTF16ToString(unsafe.Slice(p, n))
 }
 
+// stringList makes the list of texts that a script would make with
+// Array("a", "b"): a SAFEARRAY of variants. The caller destroys it.
+func stringList(texts []string) (uintptr, error) {
+	list, _, _ := procSafeArrayCreateVector.Call(vtVariant, 0, uintptr(len(texts)))
+	if list == 0 {
+		return 0, errors.New("out of memory")
+	}
+	for i, text := range texts {
+		u := windows.StringToUTF16(text)
+		s, _, _ := procSysAllocStringLen.Call(uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1))
+		if s == 0 {
+			procSafeArrayDestroy.Call(list)
+			return 0, errors.New("out of memory")
+		}
+		// The list keeps a copy of the text.
+		item := variant{vt: vtBstr, val: uint64(s)}
+		index := int32(i)
+		hr, _, _ := procSafeArrayPutElement.Call(list, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&item)))
+		procSysFreeString.Call(s)
+		if failed(hr) {
+			procSafeArrayDestroy.Call(list)
+			return 0, &comError{what: "a list of texts", hr: uint32(hr)}
+		}
+	}
+	return list, nil
+}
+
+// readList copies the texts of a list of variants, or of texts. What is
+// not a text in it is left out.
+func readList(list uintptr, texts bool) []string {
+	if dims, _, _ := procSafeArrayGetDim.Call(list); list == 0 || dims != 1 {
+		return nil
+	}
+	var lo, hi int32
+	if hr, _, _ := procSafeArrayGetLBound.Call(list, 1, uintptr(unsafe.Pointer(&lo))); failed(hr) {
+		return nil
+	}
+	if hr, _, _ := procSafeArrayGetUBound.Call(list, 1, uintptr(unsafe.Pointer(&hi))); failed(hr) {
+		return nil
+	}
+	var out []string
+	for i := lo; i <= hi; i++ {
+		index := i
+		if texts {
+			var s uintptr
+			if hr, _, _ := procSafeArrayGetElement.Call(list, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&s))); failed(hr) {
+				continue
+			}
+			out = append(out, bstrString(s))
+			procSysFreeString.Call(s)
+			continue
+		}
+		var item variant
+		if hr, _, _ := procSafeArrayGetElement.Call(list, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&item))); failed(hr) {
+			continue
+		}
+		value, _ := item.take()
+		if s, ok := value.(string); ok {
+			out = append(out, s)
+		}
+		discard(value)
+	}
+	return out
+}
+
 // take turns a result into a value of Go and frees the variant. An object
 // is not freed: it goes to the caller.
 func (v *variant) take() (any, error) {
 	switch v.vt {
+	case vtArray | vtVariant, vtArray | vtBstr:
+		out := readList(uintptr(v.val), v.vt == vtArray|vtBstr)
+		procVariantClear.Call(uintptr(unsafe.Pointer(v)))
+		return out, nil
 	case vtEmpty, vtNull:
 		return nil, nil
 	case vtBool:
@@ -363,6 +452,28 @@ func (d *dispatch) getString(name string, args ...any) (string, error) {
 	}
 	discard(v)
 	return "", fmt.Errorf("%s is not a text", name)
+}
+
+// getStrings reads a property that is a list of texts. Without a value
+// the list is empty.
+func (d *dispatch) getStrings(name string, args ...any) ([]string, error) {
+	v, err := d.get(name, args...)
+	if err != nil {
+		return nil, err
+	}
+	switch s := v.(type) {
+	case nil:
+		return nil, nil
+	case []string:
+		return s, nil
+	case string:
+		if s == "" {
+			return nil, nil
+		}
+		return []string{s}, nil
+	}
+	discard(v)
+	return nil, fmt.Errorf("%s is not a list of texts", name)
 }
 
 func (d *dispatch) getInt(name string, args ...any) (int, error) {

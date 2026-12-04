@@ -3,10 +3,11 @@
 # go install github.com/tc-hib/go-winres@latest
 # sudo apt install wine
 #
-# Cross compiles sfw4win.exe for Windows and runs it with Wine:
+# Cross compiles sfw4win.exe (the window) and sfw4win-cli.exe (the command
+# line) for Windows and runs one of them with Wine:
 #
 #   ./run.sh --demo       # the window, with made-up rules and blocked programs
-#   ./run.sh help         # the command line
+#   ./run.sh help         # the command line: anything that is no option of the window
 #
 # Wine has no firewall of Windows: its rules and settings cannot be read or
 # changed there, and nothing is ever blocked. So the window only shows
@@ -28,10 +29,15 @@ if [ -n "$missing" ]; then
 	exit 1
 fi
 
-# Build the exe with icons, manifest and version info. It is a console
-# program (no -H windowsgui), so that its commands work in a terminal.
-"$winres" make --arch amd64 --out cmd/sfw4win/rsrc
-GOOS=windows GOARCH=amd64 go build -o sfw4win.exe ./cmd/sfw4win
+# Build the exes with icons, manifest and version info. The window is built
+# with -H windowsgui, so that Windows gives it no console; the command line
+# is a console program.
+"$winres" make --in winres/winres.json --arch amd64 --out cmd/sfw4win/rsrc
+"$winres" make --in winres/cli.json --arch amd64 --out cmd/sfw4win-cli/rsrc
+GOOS=windows GOARCH=amd64 go build -ldflags=-H=windowsgui -o sfw4win.exe ./cmd/sfw4win
+GOOS=windows GOARCH=amd64 go build -o sfw4win-cli.exe ./cmd/sfw4win-cli
 
-# Run it.
-exec wine sfw4win.exe "$@"
+# Run the one that the arguments are for.
+exe=sfw4win-cli.exe
+case "${1:-}" in "" | gui | --demo | --autostart) exe=sfw4win.exe ;; esac
+exec wine $exe "$@"
