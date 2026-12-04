@@ -79,7 +79,8 @@ func (v *view) layoutOutgoing(x, y, w, bottom int) {
 	move(v.txtWaiting.Hwnd(), x+hw+gap, y, w-hw-gap, rowH)
 	y += rowH + dy(6)
 	move(v.waiting.Hwnd(), x, y, w, waitH)
-	move(v.hint.Hwnd(), x+dx(30), y+max(dy(16), waitH/2-dy(44)), w-dx(60), max(waitH-dy(20), 0))
+	v.hintArea = win.RECT{Left: int32(x), Top: int32(y), Right: int32(x + w), Bottom: int32(y + waitH)}
+	v.placeHint()
 	v.spread(v.waiting, w, 22, 34, 30, 0)
 	y += waitH + dy(6)
 	bx := x
@@ -213,14 +214,28 @@ func (v *view) fillOutgoing() {
 			hint = "Cannot see what the firewall of Windows blocks.\n\n" + a.monErr.Error()
 		default:
 			hint = "No program waits for you.\n\n" +
-				"A program without a rule is blocked when it connects. It then appears here and in a pop-up. After you allowed it, let the program try again."
+				"A program without a rule is blocked when it connects, and then appears here and in a pop-up."
 			if a.session != nil {
 				hint += "\n\n" + statsText(a.seen)
 			}
 		}
 	}
-	setText(v.hint.Hwnd(), hint)
+	if old, _ := v.hint.Hwnd().GetWindowText(); old != hint {
+		setText(v.hint.Hwnd(), hint)
+		v.placeHint()
+	}
 	v.showHint()
+}
+
+// placeHint puts the text in the middle of the place of the list, as high
+// as its lines and never over the buttons under it.
+func (v *view) placeHint() {
+	text, _ := v.hint.Hwnd().GetWindowText()
+	a := v.hintArea
+	margin := ui.DpiX(30)
+	w, room := int(a.Right-a.Left)-2*margin, int(a.Bottom-a.Top)
+	h := min(wrapped(v.font, text, w)+ui.DpiY(2), room)
+	move(v.hint.Hwnd(), int(a.Left)+margin, int(a.Top)+(room-h)/2, w, h)
 }
 
 // showHint shows the list of programs that wait, or the text that tells

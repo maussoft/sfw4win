@@ -27,8 +27,8 @@ import (
 type palette struct {
 	text   uint32
 	dim    uint32 // text that matters less
-	dialog uint32 // the background of the window
-	field  uint32 // the lists and edit boxes, and the page of a tab
+	dialog uint32 // the background of the window and of the pages of its tabs
+	field  uint32 // the lists and edit boxes
 	accent uint32 // links
 	line   uint32 // thin lines between the parts of a window
 	bad    uint32 // text that warns
@@ -75,17 +75,15 @@ var (
 type look uint8
 
 const (
-	lookPage look = 1 << iota // on the page of a tab, which has the colour of a field
-	lookBar                   // on the window itself, where the others are on a page
-	lookDim                   // text that matters less
-	lookLink                  // links, which have the colour of the accent
+	lookField look = 1 << iota // on a box with the colour of a field
+	lookDim                    // text that matters less
+	lookLink                   // links, which have the colour of the accent
 )
 
-// looks are the looks of the controls of a window. With page, a control
-// that is not in it is on the page of a tab.
+// looks are the looks of the controls of a window. A control that is not
+// in it is on the window itself, with ordinary text.
 type looks struct {
-	of   map[win.HWND]look
-	page bool
+	of map[win.HWND]look
 }
 
 func (l *looks) set(h win.HWND, lk look) {
@@ -98,13 +96,11 @@ func (l *looks) set(h win.HWND, lk look) {
 // brush answers a control that asks for its colours.
 func (l *looks) brush(p ui.WmCtlColor, pal *palette) win.HBRUSH {
 	var lk look
-	page := false
 	if l != nil {
 		lk = l.of[p.HwndControl()]
-		page = l.page && lk&lookBar == 0
 	}
 	back, text := pal.dialog, pal.text
-	if page || lk&lookPage != 0 {
+	if lk&lookField != 0 {
 		back = pal.field
 	}
 	switch {

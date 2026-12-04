@@ -14,8 +14,8 @@ import (
 // tabStrip is a row of tabs: the tab control of Windows, of which only
 // the tabs and the line under them show. The page under the tabs is of
 // the window that has them: it draws the page and puts the controls of
-// the chosen tab on it. In light mode Windows draws the tabs. It has no
-// dark tabs, so in dark mode they are drawn here.
+// the chosen tab on it. The tabs are drawn here: Windows has no dark ones,
+// and its light ones do not have the colour of the page.
 type tabStrip struct {
 	hwnd   win.HWND
 	labels []string
@@ -110,7 +110,7 @@ func (t *tabStrip) selectTab(i int) {
 func (t *tabStrip) destroyed() { delete(tabStrips, t.hwnd) }
 
 func tabSubclassProc(hwnd, msg, wParam, lParam, id, ref uintptr) uintptr {
-	if t := tabStrips[win.HWND(hwnd)]; t != nil && darkMode {
+	if t := tabStrips[win.HWND(hwnd)]; t != nil {
 		switch co.WM(msg) {
 		case co.WM_ERASEBKGND:
 			return 1 // painting does it
@@ -123,7 +123,7 @@ func tabSubclassProc(hwnd, msg, wParam, lParam, id, ref uintptr) uintptr {
 	return r
 }
 
-// paint draws the tabs in dark mode: the chosen one as a part of the
+// paint draws the tabs: the chosen one as a part of the
 // page under it, the others as their names.
 func (t *tabStrip) paint() {
 	var ps win.PAINTSTRUCT
@@ -155,14 +155,13 @@ func (t *tabStrip) paint() {
 	withFont(hdc, t.font, func() {
 		for i, label := range t.labels {
 			r := t.itemRect(i)
-			color := colors.dim
+			color := colors.text
 			if i == selected {
 				box := win.RECT{Left: r.Left - 2, Top: r.Top - 2, Right: r.Right + 2, Bottom: line + 1}
 				fillRect(hdc, box, colors.line)
-				fillRect(hdc, win.RECT{Left: box.Left + 1, Top: box.Top + 1, Right: box.Right - 1, Bottom: box.Bottom}, colors.field)
-				color = colors.text
+				fillRect(hdc, win.RECT{Left: box.Left + 1, Top: box.Top + 1, Right: box.Right - 1, Bottom: box.Bottom}, colors.dialog)
 			} else if i == hot {
-				color = colors.text
+				color = colors.accent
 			}
 			procSetTextColor.Call(hdc, uintptr(color))
 			drawText(hdc, label, &r, dtCenter|dtVCenter|dtSingleLine)

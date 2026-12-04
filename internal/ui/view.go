@@ -66,6 +66,7 @@ type view struct {
 	txtWaiting         *ui.Static
 	waiting            *ui.ListView
 	hint               *ui.Static // instead of the list while it is empty
+	hintArea           win.RECT   // the place of that list
 	btnAllow           *ui.Button
 	btnBlock           *ui.Button
 	btnLater           *ui.Button
@@ -129,12 +130,11 @@ type mark struct {
 func (v *view) build(a *App) {
 	v.a = a
 	v.tab = min(max(a.cfg.Tab, tabOutgoing), tabIncoming)
-	v.looks.page = true
 	v.buildOutgoing()
 	v.buildIncoming()
 	v.status = ui.NewStatic(a.wnd, ui.OptsStatic().Text("").Position(0, 0).Size(ui.Dpi(100, 20)).
 		CtrlStyle(co.SS_NOPREFIX|co.SS_ENDELLIPSIS))
-	v.marks = append(v.marks, mark{v.status, lookBar | lookDim})
+	v.marks = append(v.marks, mark{v.status, lookDim})
 }
 
 // The place and size of everything is set by layout: here the controls
@@ -302,15 +302,11 @@ func (v *view) erase(hdc uintptr) {
 	if err != nil {
 		return
 	}
-	if v.statusTop <= v.pageTop {
-		fillRect(hdc, rc, colors.dialog)
-		return
+	fillRect(hdc, rc, colors.dialog)
+	if v.statusTop > v.pageTop {
+		top := int32(v.statusTop)
+		fillRect(hdc, win.RECT{Top: top, Right: rc.Right, Bottom: top + 1}, colors.line)
 	}
-	top, bottom := int32(v.pageTop), int32(v.statusTop)
-	fillRect(hdc, win.RECT{Right: rc.Right, Bottom: top}, colors.dialog)
-	fillRect(hdc, win.RECT{Top: top, Right: rc.Right, Bottom: bottom}, colors.field)
-	fillRect(hdc, win.RECT{Top: bottom, Right: rc.Right, Bottom: bottom + 1}, colors.line)
-	fillRect(hdc, win.RECT{Top: bottom + 1, Right: rc.Right, Bottom: rc.Bottom}, colors.dialog)
 }
 
 // spread sizes the columns of a list. A width above zero is a part of

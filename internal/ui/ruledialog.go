@@ -46,7 +46,6 @@ func ruleDialog(parent ui.Parent, title, button string, f ruleForm, ifaces []net
 	wnd := newModalLooks(parent, ui.OptsModal().Title(title).Size(ui.Dpi(width, 500)), lk)
 
 	// The place and size of everything is set by arrange.
-	var onPage []control
 	type row struct {
 		label  *ui.Static
 		field  control
@@ -57,7 +56,6 @@ func ruleDialog(parent ui.Parent, title, button string, f ruleForm, ifaces []net
 	var rows []*row
 	label := func(text string) *ui.Static {
 		s := ui.NewStatic(wnd, ui.OptsStatic().Text(text).Position(0, 0).Size(ui.Dpi(100, 18)).CtrlStyle(co.SS_NOPREFIX))
-		onPage = append(onPage, s)
 		return s
 	}
 	combo := func(text string, tabs [3]bool, selected int, texts ...string) *ui.ComboBox {
@@ -128,7 +126,6 @@ func ruleDialog(parent ui.Parent, title, button string, f ruleForm, ifaces []net
 	edtCommand := ui.NewEdit(wnd, ui.OptsEdit().Text("").Position(0, 0).Width(dx(200)).Height(dy(48)).
 		CtrlStyle(co.ES_MULTILINE|co.ES_READONLY|co.ES_AUTOVSCROLL).WndStyle(co.WS_CHILD|co.WS_VISIBLE).WndExStyle(0))
 	txtHint := ui.NewStatic(wnd, ui.OptsStatic().Text("").Position(0, 0).Size(ui.Dpi(200, 32)).CtrlStyle(co.SS_NOPREFIX))
-	onPage = append(onPage, btnBrowse, lblFill, lnkFill, txtHint)
 
 	ok := ui.NewButton(wnd, ui.OptsButton().Text(button).Position(0, 0).Width(dx(88)).Height(dy(28)).
 		CtrlId(uint16(co.ID_OK)).CtrlStyle(co.BS_DEFPUSHBUTTON))
@@ -260,17 +257,15 @@ func ruleDialog(parent ui.Parent, title, button string, f ruleForm, ifaces []net
 		for _, c := range []control{lblSame, txtHint, lblFill, lnkFill} {
 			c.Hwnd().SendMessage(co.WM_SETFONT, win.WPARAM(small), 1)
 		}
-		for _, c := range onPage {
-			lk.set(c.Hwnd(), lookPage)
-		}
-		lk.set(txtHint.Hwnd(), lookPage|lookDim)
-		lk.set(lblSame.Hwnd(), lookDim)
-		lk.set(lblFill.Hwnd(), lookPage|lookDim)
-		lk.set(lnkFill.Hwnd(), lookPage|lookDim)
+		lk.set(txtHint.Hwnd(), lookDim)
+		lk.set(lblSame.Hwnd(), lookField|lookDim)
+		lk.set(edtCommand.Hwnd(), lookField)
+		lk.set(lblFill.Hwnd(), lookDim)
+		lk.set(lnkFill.Hwnd(), lookDim)
 		if darkMode {
 			// The links in the colour of the accent, and not in the blue
 			// that Windows has for a light window.
-			lk.set(lnkFill.Hwnd(), lookPage|lookLink)
+			lk.set(lnkFill.Hwnd(), lookLink)
 			for i := range fills {
 				item := win.LITEM{Mask: co.LIF_ITEMINDEX | co.LIF_STATE, ILink: int32(i), State: co.LIS_DEFAULTCOLORS, StateMask: co.LIS_DEFAULTCOLORS}
 				lnkFill.Hwnd().SendMessage(lmSetItem, 0, win.LPARAM(unsafe.Pointer(&item)))
@@ -292,8 +287,7 @@ func ruleDialog(parent ui.Parent, title, button string, f ruleForm, ifaces []net
 		hdc := uintptr(p.Hdc())
 		fillRect(hdc, rc, colors.dialog)
 		if pageEnd > pageTop {
-			fillRect(hdc, win.RECT{Top: int32(pageTop), Right: rc.Right, Bottom: int32(pageEnd)}, colors.field)
-			fillRect(hdc, win.RECT{Left: int32(dx(lx)), Top: int32(boxTop), Right: rc.Right - int32(dx(lx)), Bottom: int32(boxBottom)}, colors.dialog)
+			fillRect(hdc, win.RECT{Left: int32(dx(lx)), Top: int32(boxTop), Right: rc.Right - int32(dx(lx)), Bottom: int32(boxBottom)}, colors.field)
 			fillRect(hdc, win.RECT{Top: int32(pageEnd), Right: rc.Right, Bottom: int32(pageEnd) + 1}, colors.line)
 		}
 		return 1
