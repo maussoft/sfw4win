@@ -58,6 +58,8 @@ and also when it is no longer there.
 
 ### The window: outgoing connections
 
+![The Outgoing tab: the programs that wait for a rule, and the rules](screenshot2.png)
+
 Start sfw4win. The window needs the rights of an administrator, to change
 the firewall and to read which connections Windows blocked, so Windows asks
 for them.
@@ -124,6 +126,8 @@ Without sfw4win running, the rules still do their work. You only do not see
 what is blocked.
 
 ### The window: incoming connections
+
+![The Incoming tab: the network interfaces, the rules and the programs that listen](screenshot1.png)
 
 The tab Incoming is the command line in a window. "Firewall" switches the
 firewall of Windows on and off, and "Incoming" sets what happens to a
