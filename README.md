@@ -84,6 +84,8 @@ that run what others give them. For the selected program:
 The first connection of a program fails: Windows blocks first and tells
 later. Allow the program and let it try again.
 
+![The pop-up for a blocked program, with Allow, Block and Later](screenshot3.png)
+
 The same question comes as a pop-up by the clock, so that the window can
 stay closed: the program or its publisher, what it wanted, who signed it,
 where the file is and what started it, with Allow, Block and Later. A
