@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 func parse(t *testing.T, action rule.Action, words ...string) rule.Rule {

@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/netif"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/netif"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 // Socket is one address that a program listens on.

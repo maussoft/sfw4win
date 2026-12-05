@@ -13,12 +13,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mevdschee/sfw4win/internal/cli"
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/listen"
-	"github.com/mevdschee/sfw4win/internal/monitor"
-	"github.com/mevdschee/sfw4win/internal/netif"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/cli"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/listen"
+	"github.com/maussoft/sfw4win/internal/monitor"
+	"github.com/maussoft/sfw4win/internal/netif"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 // This file has the texts of the window. It has no Windows in it, so that

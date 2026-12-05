@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 // Group is the group of every rule of sfw4win in the firewall of Windows.

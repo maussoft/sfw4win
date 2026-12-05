@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/sign"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/sign"
 )
 
 // Session is the monitor at work: Windows writes the blocked connections

@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mevdschee/sfw4win/internal/cli"
-	"github.com/mevdschee/sfw4win/internal/listen"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/cli"
+	"github.com/maussoft/sfw4win/internal/listen"
+	"github.com/maussoft/sfw4win/internal/rule"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"

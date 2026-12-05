@@ -5,8 +5,8 @@ package ui
 import (
 	"time"
 
-	"github.com/mevdschee/sfw4win/internal/monitor"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/monitor"
+	"github.com/maussoft/sfw4win/internal/rule"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"

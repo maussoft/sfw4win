@@ -18,7 +18,7 @@
 
     <Icon Id="sfw4win.ico" SourceFile="$(var.IconPath)"/>
     <Property Id="ARPPRODUCTICON" Value="sfw4win.ico"/>
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/mevdschee/sfw4win"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/maussoft/sfw4win"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">

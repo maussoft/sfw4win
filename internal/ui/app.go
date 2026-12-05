@@ -11,14 +11,14 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/mevdschee/sfw4win/internal/config"
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/listen"
-	"github.com/mevdschee/sfw4win/internal/monitor"
-	"github.com/mevdschee/sfw4win/internal/netif"
-	"github.com/mevdschee/sfw4win/internal/rule"
-	"github.com/mevdschee/sfw4win/internal/sign"
-	"github.com/mevdschee/sfw4win/internal/startup"
+	"github.com/maussoft/sfw4win/internal/config"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/listen"
+	"github.com/maussoft/sfw4win/internal/monitor"
+	"github.com/maussoft/sfw4win/internal/netif"
+	"github.com/maussoft/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/sign"
+	"github.com/maussoft/sfw4win/internal/startup"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
@@ -26,8 +26,8 @@ import (
 
 const (
 	appName = "sfw4win"
-	repoURL = "https://github.com/mevdschee/sfw4win"
-	author  = "Maurits van der Schee"
+	repoURL = "https://github.com/maussoft/sfw4win"
+	author  = "Maussoft B.V."
 
 	// The class of the window is how a second sfw4win finds the first.
 	className     = "sfw4win"

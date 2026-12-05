@@ -1,4 +1,4 @@
-module github.com/mevdschee/sfw4win
+module github.com/maussoft/sfw4win
 
 go 1.27.3
 

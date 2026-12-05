@@ -1,7 +1,7 @@
 package monitor
 
 import (
-	"github.com/mevdschee/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/firewall"
 )
 
 // The parts of the audit policy of Windows that the monitor needs, by the

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 // Entry is a program whose outgoing connections were blocked and that has

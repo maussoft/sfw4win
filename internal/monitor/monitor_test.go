@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 // The two events as Windows renders them, shortened to what is read.

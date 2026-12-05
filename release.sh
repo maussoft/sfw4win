@@ -58,7 +58,7 @@ if ! command -v ssctl >/dev/null || ! ssctl info >/dev/null; then
 fi
 sign() {
 	[ -n "$signing" ] || return 0
-	ssctl sign --name sfw4win --url https://github.com/mevdschee/sfw4win "$1"
+	ssctl sign --name sfw4win --url https://github.com/maussoft/sfw4win "$1"
 }
 
 # Bump the version, which both programs have.

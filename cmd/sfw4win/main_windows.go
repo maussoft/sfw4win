@@ -24,9 +24,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mevdschee/sfw4win/internal/cli"
-	"github.com/mevdschee/sfw4win/internal/startup"
-	"github.com/mevdschee/sfw4win/internal/ui"
+	"github.com/maussoft/sfw4win/internal/cli"
+	"github.com/maussoft/sfw4win/internal/startup"
+	"github.com/maussoft/sfw4win/internal/ui"
 	"github.com/rodrigocfd/windigo/co"
 	wui "github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"

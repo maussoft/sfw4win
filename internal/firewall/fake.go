@@ -3,7 +3,7 @@ package firewall
 import (
 	"fmt"
 
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 // Fake is a firewall in memory, for the tests and for the demo. It starts

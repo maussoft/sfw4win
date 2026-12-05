@@ -6,9 +6,9 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/mevdschee/sfw4win/internal/cli"
-	"github.com/mevdschee/sfw4win/internal/netif"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/cli"
+	"github.com/maussoft/sfw4win/internal/netif"
+	"github.com/maussoft/sfw4win/internal/rule"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"

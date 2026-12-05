@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/listen"
-	"github.com/mevdschee/sfw4win/internal/monitor"
-	"github.com/mevdschee/sfw4win/internal/netif"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/listen"
+	"github.com/maussoft/sfw4win/internal/monitor"
+	"github.com/maussoft/sfw4win/internal/netif"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 var now = time.Date(2026, 12, 3, 14, 2, 30, 0, time.Local)

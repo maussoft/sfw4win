@@ -12,10 +12,10 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/mevdschee/sfw4win/internal/cli"
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/monitor"
-	"github.com/mevdschee/sfw4win/internal/startup"
+	"github.com/maussoft/sfw4win/internal/cli"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/monitor"
+	"github.com/maussoft/sfw4win/internal/startup"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/win"
 )

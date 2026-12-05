@@ -306,7 +306,7 @@ running, or whose parents still run.
 ## Install
 
 Download `sfw4win-<version>-amd64.msi` from the
-[releases](https://github.com/mevdschee/sfw4win/releases) and run it. It
+[releases](https://github.com/maussoft/sfw4win/releases) and run it. It
 installs `sfw4win.exe` (the window) and `sfw4win-cli.exe` (the command line)
 in `C:\Program Files\sfw4win`, adds a "sfw4win" shortcut to the Start menu
 and adds that folder to the PATH, so that `sfw4win-cli` works in every

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mevdschee/sfw4win/internal/firewall"
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/firewall"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 type session struct {

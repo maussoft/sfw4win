@@ -3,7 +3,7 @@ package monitor
 import (
 	"time"
 
-	"github.com/mevdschee/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/rule"
 )
 
 // The demo is what "sfw4win --demo" shows: made-up rules, programs and
