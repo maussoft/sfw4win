@@ -9,7 +9,7 @@
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="sfw4win" Language="1033" Version="$(var.Version)"
-           Manufacturer="Maurits van der Schee" UpgradeCode="690E0E50-999F-44AA-8430-270E8CE4AC4D">
+           Manufacturer="Maussoft B.V." UpgradeCode="690E0E50-999F-44AA-8430-270E8CE4AC4D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="sfw4win $(var.Version)" Comments="A simple firewall on top of the firewall of Windows"/>
     <Media Id="1" Cabinet="sfw4win.cab" EmbedCab="yes"/>
