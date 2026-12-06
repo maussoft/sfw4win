@@ -61,7 +61,12 @@
          one. -->
     <CustomAction Id="Undo" FileKey="sfw4win_cli.exe" ExeCommand="uninstall"
                   Execute="deferred" Impersonate="no" Return="ignore"/>
+    <!-- Start the app when an update, or an install with the full user
+         interface, is done: not after a silent install (install4win, winget)
+         and not when it is removed. -->
+    <CustomAction Id="LaunchApp" FileKey="sfw4win.exe" ExeCommand="" Return="asyncNoWait"/>
     <InstallExecuteSequence>
+      <Custom Action="LaunchApp" After="InstallFinalize">NOT REMOVE AND UILevel=5</Custom>
       <Custom Action="Undo" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
 
