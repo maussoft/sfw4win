@@ -8,7 +8,6 @@ package ui
 // the project. No buttons: Esc, Enter or the window's close button close it.
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -136,62 +135,25 @@ func installed() bool {
 	return false
 }
 
-// checkForUpdates runs from the menu: it asks GitHub for the latest release
-// and offers to install it when it is newer. Nothing is checked
-// automatically.
+// checkForUpdates runs from the menu; see updatecheck.go.
 func (a *App) checkForUpdates() {
-	if !update.IsRelease(a.version) {
-		a.msgBox("This is a development build ("+a.version+"). Updates are only for installed releases.", co.MB_ICONINFORMATION)
-		return
-	}
-	restore := waitCursor()
-	r, ok, err := update.Latest(context.Background(), a.version)
-	restore()
-	switch {
-	case err != nil:
-		text := "Could not check for updates.\n\n" + err.Error()
-		if a.blocking() {
-			text += "\n\nOutgoing connections need a rule: look for " + appName + ".exe in the list of blocked programs and allow it."
-		}
-		a.msgBox(text, co.MB_ICONEXCLAMATION)
-		return
-	case !ok || !update.Newer(r.Version, a.version):
-		a.msgBox(appName+" is up to date. You have the latest version ("+a.version+").", co.MB_ICONINFORMATION)
-		return
-	case !installed():
-		// A portable copy: the MSI would install a second copy next to it.
-		ret := a.msgBox(fmt.Sprintf("%s %s is available (you have %s).\n\nThis copy is not installed, so it cannot update itself. Open the download page?",
-			appName, r.Version, a.version), co.MB_YESNO|co.MB_ICONINFORMATION)
-		if ret == co.ID_YES {
-			openURL(a.wnd.Hwnd(), repoURL+"/releases/latest")
-		}
-		return
-	}
-	ret := a.msgBox(fmt.Sprintf("%s %s is available (you have %s).\n\nDownload and install it now? %s closes for the installation. The rules keep working; start it again afterwards.",
-		appName, r.Version, a.version, appName), co.MB_YESNO|co.MB_ICONINFORMATION)
-	if ret != co.ID_YES {
-		return
-	}
-	restore = waitCursor()
-	dir, err := updateFolder()
-	path := ""
-	if err == nil {
-		path, err = update.Download(context.Background(), r, dir, nil)
-	}
-	restore()
-	if err == nil {
-		// msiexec shows the installer; the MSI replaces the running
-		// version, so quit to release sfw4win.exe.
-		var system string
-		if system, err = windows.GetSystemDirectory(); err == nil {
-			err = exec.Command(filepath.Join(system, "msiexec.exe"), "/i", path, "/l*v", filepath.Join(dir, "install.log")).Start()
-		}
-	}
-	if err != nil {
-		a.msgBox("Could not install the update.\n\n"+err.Error(), co.MB_ICONEXCLAMATION)
-		return
-	}
-	a.quit()
+	checkUpdates(updateHooks{
+		version: a.version,
+		owner:   func() ui.Parent { return a.wnd },
+		modal:   func(o *ui.VarOptsModal) *ui.Modal { return newModal(a.wnd, o) },
+		msgBox:  a.msgBox,
+		note:    "The rules keep working.",
+		hint: func() string {
+			if a.blocking() {
+				return "Outgoing connections need a rule: look for " + appName + ".exe in the list of blocked programs and allow it."
+			}
+			return ""
+		},
+		folder: updateFolder,
+		quit: func() {
+			a.quit()
+		},
+	})
 }
 
 // updateFolder makes a new folder for the installer of an update. sfw4win

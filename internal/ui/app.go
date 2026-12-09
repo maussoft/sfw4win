@@ -925,7 +925,7 @@ func (a *App) menu(pos win.POINT, fromTray bool) {
 		menuItem{id: cmdNotify, text: "Show a &pop-up when a program is blocked", enabled: true, checked: a.cfg.Notify},
 		menuItem{id: cmdAutostart, text: "&Start when I sign in", enabled: true, checked: a.startsAtSignIn()},
 		menuItem{},
-		menuItem{id: cmdUpdate, text: "&Check for updates...", enabled: true},
+		menuItem{id: cmdUpdate, text: "Check for &updates...", enabled: true},
 		menuItem{id: cmdAbout, text: "&About " + appName, enabled: true},
 		menuItem{},
 		menuItem{id: cmdQuit, text: "&Quit", enabled: true},
