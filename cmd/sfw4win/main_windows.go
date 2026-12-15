@@ -25,8 +25,10 @@ import (
 	"time"
 
 	"github.com/maussoft/sfw4win/internal/cli"
+	"github.com/maussoft/sfw4win/internal/diag"
 	"github.com/maussoft/sfw4win/internal/startup"
 	"github.com/maussoft/sfw4win/internal/ui"
+	"github.com/maussoft/sfw4win/internal/update"
 	"github.com/rodrigocfd/windigo/co"
 	wui "github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
@@ -48,7 +50,7 @@ func main() {
 			"The commands are in "+cli.Name+":\n\n"+cli.Name+" "+strings.Join(args, " "))
 		os.Exit(2)
 	}
-	os.Exit(runWindow(opts, args))
+	diag.Exit(runWindow(opts, args))
 }
 
 // windowOptions reads the arguments of the window. Anything else is a
@@ -100,8 +102,12 @@ func runWindow(opts ui.Options, args []string) int {
 	}
 
 	runtime.LockOSThread() // the Win32 GUI is single-threaded
+	if !opts.Demo {
+		diag.Start(appName, version, update.Verify)
+	}
 	defer func() {
 		if r := recover(); r != nil {
+			diag.Crash(r, debug.Stack())
 			text := fmt.Sprintf("%v\n\n%s", r, debug.Stack())
 			fmt.Fprintln(os.Stderr, appName+" crashed:", text) // for who started it with its output in a file
 			wui.MsgError(nil, appName, appName+" crashed", text)

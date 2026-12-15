@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"log/slog"
 	"math"
 	"syscall"
 	"unicode/utf16"
@@ -439,6 +440,7 @@ func popupMenu(owner win.HWND, items []menuItem, pos win.POINT, above bool) uint
 		flags |= co.TPM_BOTTOMALIGN
 	}
 	id, _ := hMenu.TrackPopupMenu(flags, int(pos.X), int(pos.Y), owner)
+	slog.Debug("menu", "id", id)
 	owner.PostMessage(co.WM_NULL, 0, 0)
 	return uint16(id)
 }

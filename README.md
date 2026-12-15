@@ -393,6 +393,10 @@ trusted publishers, are in the registry under
 the blocking on that check is blocked like anything else, until you allow
 `sfw4win.exe`.
 
+sfw4win keeps no log. When you record a problem in bugs4win, sfw4win sends to
+it what you do and what it does, with pictures of its windows, until you stop the
+recording. What you type in password boxes is left out.
+
 ## Build (on Linux)
 
 Install the tools once:

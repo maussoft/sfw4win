@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"log/slog"
 	"strings"
 	"unsafe"
 
@@ -331,6 +332,7 @@ func ruleDialog(parent ui.Parent, title, button string, f ruleForm, ifaces []net
 	ok.On().BnClicked(func() {
 		made, field, err := read().rule()
 		if err != nil {
+			slog.Error("Cannot save the rule", "text", capital(err.Error())+".")
 			ui.MsgError(wnd, appName, "Cannot save the rule", capital(err.Error())+".")
 			focus(field)
 			return
