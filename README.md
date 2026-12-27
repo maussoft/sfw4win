@@ -421,6 +421,9 @@ tried there: `--demo` shows the window with made-up rules and blocked
 programs and touches nothing.
 `SFW4WIN_THEME=dark ./run.sh --demo` shows the dark colours.
 
+`./screenshot.sh` makes the pictures in this readme, with `--demo`
+in Wine and the title bar of Windows 11 drawn around it.
+
 `go test ./...` tests the rules, the command line, the list of blocked
 programs and the reading of the events on Linux, against a firewall in
 memory. The parts that only exist on Windows and that Wine does have are
