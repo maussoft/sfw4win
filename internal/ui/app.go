@@ -327,8 +327,9 @@ func (a *App) events() {
 			return a.wnd.Hwnd().DefWindowProc(p.Msg, p.WParam, p.LParam)
 		})
 	}
-	// Enter and Esc as the dialog manager sends them: they do nothing.
-	on.WmCommandAccelMenu(uint16(co.ID_OK), func() {})
+	// Enter and Esc as the dialog manager sends them. Enter in a list
+	// does what a double click does; Esc does nothing.
+	on.WmCommandAccelMenu(uint16(co.ID_OK), a.view.enter)
 	on.WmCommandAccelMenu(uint16(co.ID_CANCEL), func() {})
 
 	on.WmDestroy(func() {
@@ -753,10 +754,10 @@ func (a *App) addIncoming() {
 	}
 }
 
-// allowListener asks for an incoming rule for a program that listens,
-// with the program and its port filled in.
-func (a *App) allowListener(l listen.Listener) {
-	f := ruleForm{tab: formAdvanced, ports: itoa(l.Port), proto: l.Proto}
+// listenerRule asks for an incoming rule for a program that listens,
+// with the program and its port filled in, that allows or blocks.
+func (a *App) listenerRule(l listen.Listener, block bool) {
+	f := ruleForm{tab: formAdvanced, deny: block, ports: itoa(l.Port), proto: l.Proto}
 	if strings.Contains(l.Program, `\`) {
 		f.program = l.Program
 	}

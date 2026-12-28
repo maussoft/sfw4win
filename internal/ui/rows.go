@@ -868,6 +868,75 @@ func printable(s string) string {
 	}, s)
 }
 
+// fileFacts is what the file of a program tells, for the details of a
+// rule.
+type fileFacts struct {
+	signer  string    // who signed it, or empty
+	created time.Time // when it was made; zero when the file is gone
+}
+
+// ruleDetailsText tells everything about a line of the outgoing rules: a
+// rule, with what its file tells, or a trusted publisher with the
+// programs that got a rule through it.
+func ruleDetailsText(it outItem, file fileFacts) string {
+	var b strings.Builder
+	line := func(indent, name, value string) {
+		if value != "" {
+			b.WriteString(indent + name + ": " + printable(value) + "\r\n")
+		}
+	}
+	if it.publisher != "" {
+		line("", "Publisher", it.publisher)
+		line("", "Trusted", "a blocked program with a valid signature of this publisher gets an allow rule without a question")
+		b.WriteString("\r\nPrograms that got a rule through it:\r\n")
+		for _, r := range it.programs {
+			b.WriteString("  " + printable(r.Program) + "\r\n")
+		}
+		if len(it.programs) == 0 {
+			b.WriteString("  none yet\r\n")
+		}
+		return b.String()
+	}
+
+	r := it.rule
+	action := "allow"
+	if r.Action == rule.Deny {
+		action = "block"
+	}
+	if r.Disabled {
+		action += ", but the rule is switched off in Windows"
+	}
+	line("", "Program", r.Program)
+	if strings.Contains(r.Program, `\`) {
+		signer, created := file.signer, ""
+		if signer == "" {
+			signer = "nobody"
+		}
+		if file.created.IsZero() {
+			signer, created = "not known", "the file is not there"
+		} else {
+			created = file.created.Local().Format("2006-01-02 15:04:05")
+		}
+		line("", "Signed by", signer)
+		line("", "File created", created)
+	}
+	line("", "Action", action)
+	to, _, from := r.Columns()
+	if r.Program == "" || !r.ProgramOnly() {
+		line("", "To", to)
+		line("", "From", from)
+	}
+	line("", "On interface", r.Iface)
+	added := "by you"
+	if r.SignedBy != "" {
+		added = "by sfw4win, because " + r.SignedBy + " is a trusted publisher"
+	}
+	line("", "Added", added)
+	line("", "Command", cli.Name+" "+r.String())
+	line("", "In Windows", firewall.Name(r)+", in the group "+firewall.Group)
+	return b.String()
+}
+
 // detailsText tells everything that is known about a blocked program.
 func detailsText(e monitor.Entry) string {
 	var b strings.Builder

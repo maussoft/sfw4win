@@ -535,3 +535,21 @@ func TestDetailsText(t *testing.T) {
 		t.Errorf("a command line made a line:\n%s", text)
 	}
 }
+
+func TestRuleDetails(t *testing.T) {
+	r := rule.Rule{Action: rule.Allow, Dir: rule.Out, Program: `C:\apps\app.exe`, SignedBy: "Maker"}
+	got := ruleDetailsText(outItem{rule: r}, fileFacts{signer: "Maker", created: time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)})
+	for _, want := range []string{"Program: C:\\apps\\app.exe\r\n", "Signed by: Maker\r\n", "File created: 2026-01-02 03:04:05\r\n",
+		"Action: allow\r\n", "Added: by sfw4win, because Maker is a trusted publisher\r\n", "Command: sfw4win-cli allow out"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if got := ruleDetailsText(outItem{rule: r}, fileFacts{}); !strings.Contains(got, "File created: the file is not there") {
+		t.Errorf("gone:\n%s", got)
+	}
+	pub := ruleDetailsText(outItem{publisher: "Maker", programs: []rule.Rule{r}}, fileFacts{})
+	if !strings.Contains(pub, "Publisher: Maker\r\n") || !strings.Contains(pub, "  C:\\apps\\app.exe\r\n") {
+		t.Errorf("publisher:\n%s", pub)
+	}
+}

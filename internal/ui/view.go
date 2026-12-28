@@ -111,6 +111,7 @@ type view struct {
 	inKeys     []string
 	listeners  []listen.Listener
 	nobody     []bool // the listeners that nobody else can reach
+	windows    []bool // the listeners that only a rule of Windows lets in
 	listenKeys []string
 	filling    bool
 }
@@ -338,6 +339,21 @@ func (v *view) spread(list *ui.ListView, listW int, widths ...int) {
 func (v *view) textWidth(s *ui.Static, font uintptr) int {
 	text, _ := s.Hwnd().GetWindowText()
 	return measure(font, text) + ui.DpiX(4)
+}
+
+// enter is Enter in the window: in a list it does what a double click
+// does, elsewhere nothing.
+func (v *view) enter() {
+	switch win.GetFocus() {
+	case v.waiting.Hwnd():
+		v.details()
+	case v.rules.Hwnd():
+		v.ruleDetails()
+	case v.inRules.Hwnd():
+		v.editIncoming()
+	case v.listening.Hwnd():
+		v.allowListener()
+	}
 }
 
 func (v *view) events() {

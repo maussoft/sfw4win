@@ -3,10 +3,12 @@
 package ui
 
 import (
+	"strings"
 	"time"
 
 	"github.com/maussoft/sfw4win/internal/monitor"
 	"github.com/maussoft/sfw4win/internal/rule"
+	"github.com/maussoft/sfw4win/internal/sign"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
@@ -135,6 +137,7 @@ func (v *view) eventsOutgoing() {
 	// The rules.
 	v.rules.On().LvnItemChanged(func(_ *win.NMLISTVIEW) { v.ruleSelected() })
 	v.rules.On().NmRClick(func(_ *win.NMITEMACTIVATE) { v.ruleMenu() })
+	v.rules.On().NmDblClk(func(_ *win.NMITEMACTIVATE) { v.ruleDetails() })
 	v.rules.On().LvnKeyDown(func(p *win.NMLVKEYDOWN) {
 		if p.WVKey == co.VK_DELETE {
 			v.removeRule()
@@ -350,6 +353,27 @@ func (v *view) details() {
 	}
 }
 
+// ruleDetails shows everything about the selected line of the rules.
+func (v *view) ruleDetails() {
+	it, ok := v.item()
+	if !ok {
+		return
+	}
+	title, file := it.publisher, fileFacts{}
+	if title == "" {
+		title = rule.Base(it.rule.Program)
+		if title == "" {
+			title = "the rule"
+		}
+		if path := it.rule.Program; strings.Contains(path, `\`) {
+			restore := waitCursor() // checking the signature reads the whole file
+			file = fileFacts{signer: sign.Publisher(path), created: monitor.Created(path)}
+			restore()
+		}
+	}
+	showDetails(v.a.wnd, "Details of "+shorten(title, 60), ruleDetailsText(it, file))
+}
+
 const (
 	cmdAllow uint16 = 200 + iota
 	cmdAllowOnly
@@ -360,6 +384,7 @@ const (
 	cmdEdit
 	cmdAdd
 	cmdListenAllow
+	cmdListenBlock
 	cmdDetails
 
 	cmdBlockProgram uint16 = 400 // and the ones after it: the programs of a publisher
@@ -375,15 +400,15 @@ func (v *view) waitingMenu() {
 	var items []menuItem
 	if e.CanTrust() {
 		items = append(items,
-			menuItem{id: cmdAllow, text: "&Allow all of " + menuText(shorten(e.Publisher, 40)), enabled: true, bold: true},
+			menuItem{id: cmdAllow, text: "&Allow all of " + menuText(shorten(e.Publisher, 40)), enabled: true},
 			menuItem{id: cmdAllowOnly, text: "Allow &only " + name, enabled: true})
 	} else {
-		items = append(items, menuItem{id: cmdAllow, text: "&Allow " + name, enabled: true, bold: true})
+		items = append(items, menuItem{id: cmdAllow, text: "&Allow " + name, enabled: true})
 	}
 	items = append(items,
 		menuItem{id: cmdBlock, text: "&Block " + name, enabled: true},
 		menuItem{},
-		menuItem{id: cmdDetails, text: "&Details…", enabled: true},
+		menuItem{id: cmdDetails, text: "&Details…\tEnter", enabled: true, bold: true},
 		menuItem{id: cmdLater, text: "&Later\tDel", enabled: true})
 	pos, _ := win.GetCursorPos()
 	switch popupMenu(v.a.wnd.Hwnd(), items, pos, false) {
@@ -444,12 +469,16 @@ func (v *view) ruleMenu() {
 			programs = append(programs, menuItem{id: cmdBlockProgram + uint16(i), text: menuText(shorten(rule.Base(r.Program), 48)), enabled: true})
 		}
 		items = []menuItem{
+			{id: cmdDetails, text: "&Details…\tEnter", enabled: true, bold: true},
+			{},
 			{id: cmdRemove, text: "&No longer trust " + menuText(shorten(it.publisher, 40)) + "\tDel", enabled: true},
 			{id: cmdEdit, text: "&Block one of its programs", enabled: len(programs) > 0, sub: programs},
 		}
 	} else {
 		r := it.rule
 		items = []menuItem{
+			{id: cmdDetails, text: "&Details…\tEnter", enabled: any, bold: true},
+			{},
 			{id: cmdAllow, text: "&Allow", enabled: any, checked: any && r.Action == rule.Allow && !r.Disabled},
 			{id: cmdBlock, text: "&Block", enabled: any, checked: any && r.Action == rule.Deny && !r.Disabled},
 			{},
@@ -464,6 +493,8 @@ func (v *view) ruleMenu() {
 		v.setAction(rule.Allow)
 	case id == cmdBlock:
 		v.setAction(rule.Deny)
+	case id == cmdDetails:
+		v.ruleDetails()
 	case id == cmdCopyPath:
 		copyText(v.a.wnd.Hwnd(), it.rule.Program)
 	case id == cmdRemove:

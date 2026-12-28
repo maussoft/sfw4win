@@ -148,3 +148,7 @@ func created(path string) time.Time {
 	}
 	return time.Unix(0, data.CreationTime.Nanoseconds())
 }
+
+// Created tells when the file of a program was made, or the zero time when
+// that cannot be read, as when the file is gone.
+func Created(path string) time.Time { return created(path) }

@@ -198,13 +198,16 @@ func (v *view) fillIncoming() {
 
 	v.listeners = a.listeners
 	v.nobody = make([]bool, len(v.listeners))
+	v.windows = make([]bool, len(v.listeners))
 	keys = make([]string, len(v.listeners))
 	rows = make([][]string, len(v.listeners))
 	for i, l := range v.listeners {
-		reach, nobody := reachText(listen.Reachable(l, a.rules, a.others, a.ifaces, a.settings), a.rules)
+		r := listen.Reachable(l, a.rules, a.others, a.ifaces, a.settings)
+		reach, nobody := reachText(r, a.rules)
 		row := listenRow(l, a.ifaces, reach)
-		keys[i], rows[i], v.nobody[i] = l.Key(), row[:], nobody
+		keys[i], rows[i], v.nobody[i], v.windows[i] = l.Key(), row[:], nobody, r.Who == listen.Foreign
 	}
+	v.selectedIncoming() // the button may have to say Block instead
 	v.fill(v.listening, &v.listenKeys, keys, rows, nil, nil)
 	if grew && v.tab == tabIncoming {
 		v.layout() // the list of interfaces is as high as its rows
@@ -234,6 +237,19 @@ func (v *view) selectedIncoming() {
 	// What listens for this computer only needs no rule.
 	l, ok := v.listener()
 	v.btnListenAllow.Hwnd().EnableWindow(ok && !l.Local())
+	text := "A&llow…"
+	if v.listenerBlock() {
+		text = "B&lock…"
+	}
+	setText(v.btnListenAllow.Hwnd(), text)
+}
+
+// listenerBlock reports whether the selected program that listens gets a
+// block rule proposed: a rule of Windows lets connections in to it, and
+// only a rule that blocks stops them.
+func (v *view) listenerBlock() bool {
+	i := selectedIndex(v.listening)
+	return i >= 0 && i < len(v.windows) && v.windows[i]
 }
 
 func (v *view) removeIncoming() {
@@ -249,18 +265,19 @@ func (v *view) editIncoming() {
 	}
 }
 
-// allowListener shows the form for a rule that lets connections in to
-// the selected program that listens.
+// allowListener shows the form for a rule for the selected program that
+// listens: one that lets connections in, or one that blocks them when a
+// rule of Windows lets them in.
 func (v *view) allowListener() {
 	if l, ok := v.listener(); ok && !l.Local() {
-		v.a.allowListener(l)
+		v.a.listenerRule(l, v.listenerBlock())
 	}
 }
 
 func (v *view) incomingMenu() {
 	_, ok := v.inRule()
 	items := []menuItem{
-		{id: cmdEdit, text: "&Edit…", enabled: ok, bold: true},
+		{id: cmdEdit, text: "&Edit…\tEnter", enabled: ok, bold: true},
 		{id: cmdRemove, text: "&Remove\tDel", enabled: ok},
 		{},
 		{id: cmdAdd, text: "&Add…", enabled: true},
@@ -278,15 +295,25 @@ func (v *view) incomingMenu() {
 
 func (v *view) listenMenu() {
 	l, ok := v.listener()
+	can, block := ok && !l.Local(), v.listenerBlock()
+	allow, deny := "A&llow…", "B&lock…"
+	if block {
+		deny += "\tEnter"
+	} else {
+		allow += "\tEnter"
+	}
 	items := []menuItem{
-		{id: cmdListenAllow, text: "A&llow…", enabled: ok && !l.Local(), bold: true},
+		{id: cmdListenAllow, text: allow, enabled: can, bold: !block},
+		{id: cmdListenBlock, text: deny, enabled: can, bold: block},
 		{},
 		{id: cmdCopyPath, text: "&Copy the path", enabled: ok && strings.Contains(l.Program, `\`)},
 	}
 	pos, _ := win.GetCursorPos()
 	switch popupMenu(v.a.wnd.Hwnd(), items, pos, false) {
 	case cmdListenAllow:
-		v.allowListener()
+		v.a.listenerRule(l, false)
+	case cmdListenBlock:
+		v.a.listenerRule(l, true)
 	case cmdCopyPath:
 		copyText(v.a.wnd.Hwnd(), l.Program)
 	}

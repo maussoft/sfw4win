@@ -115,7 +115,12 @@ The list "Rules" has the trusted publishers, with the programs that got a
 rule through them, and your own rules for outgoing connections. Allow and
 Block turn a rule around and Remove deletes it. Removing a trusted publisher
 also removes the rules that were added for it. One program of a trusted
-publisher can be blocked from the menu of the right mouse button.
+publisher can be blocked from the menu of the right mouse button. A double
+click, Enter or Details in that menu shows everything about a rule, as text
+to copy: the program, who signs its file now and when it was made, what the
+rule does, why it was added, the command that makes it and its name in
+Windows. For a trusted publisher it lists the programs that got a rule
+through it.
 
 "Add program" allows a program before it is ever blocked. When the program
 has a valid signature, its publisher becomes trusted and the program gets
@@ -165,7 +170,10 @@ port and the addresses they listen on, and who can reach them according to
 the rules: nobody, only this computer, or a network, with the number of the
 rule that lets it in. Allow opens the form with the program and the port
 filled in. Only the rules of sfw4win have a number; when a rule of Windows
-itself or of another program lets the connections in, the list says so.
+itself or of another program lets the connections in, the list says so, and
+then the button is Block: in Windows a rule that blocks wins from one that
+allows, so a block rule of sfw4win closes the port that the rule of Windows
+opened. A double click or Enter does what the button does.
 
 ### The command line: incoming connections
 
