@@ -86,8 +86,9 @@ everything that sfw4win found out about the program, as text to select and
 copy: its command line, which for `rundll32.exe` names the DLL that it runs,
 the programs that led to it with their command lines and services, and every
 address that it wanted to connect to. A command line can have a password in
-it, so look before you share the text. sfw4win reads the command line when a
-program starts, so it can miss the one of a program that ends at once.
+it, so look before you share the text. Windows writes the command line with
+the start of the program, so sfw4win also has it for a program that ends at
+once.
 
 The first connection of a program fails: Windows blocks first and tells
 later. Allow the program and let it try again.
@@ -238,12 +239,15 @@ What differs from ufw:
 Windows does not ask, and does not tell, when its firewall blocks a program.
 It can write each blocked connection to its Security log, though. While
 outgoing connections are blocked and the window of sfw4win is running (also
-when it is hidden), sfw4win switches two parts of the audit policy of Windows
-on: failures of "Filtering Platform Connection", which are the blocked
-connections (event 5157), and successes of "Process Creation" (event 4688),
-which tell which program started which. It reads those events as they are
+when it is hidden), sfw4win switches three parts of the audit policy of
+Windows on: failures of "Filtering Platform Connection", which are the
+blocked connections (event 5157), successes of "Process Creation" (event
+4688), which tell which program started which, and "Include command line in
+process creation events", which puts the command line in event 4688. It reads those events as they are
 written. When you quit sfw4win or switch the blocking off, it puts the audit
-policy back as it was. `auditpol /get /category:*` shows the policy.
+policy back as it was. `auditpol /get /category:*` shows the policy; the
+command line is the value `ProcessCreationIncludeCmdLine_Enabled` under
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit`.
 
 The cost is a busier Security log: one entry for each blocked connection and
 for each program that starts. Windows keeps that log at a fixed size and

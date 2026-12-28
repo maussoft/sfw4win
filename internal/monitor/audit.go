@@ -13,6 +13,10 @@ const (
 	// SubProcess is "Process Creation": a success there is the start of
 	// a program.
 	SubProcess = "{0CCE922B-69AE-11D9-BED3-505054503030}"
+	// SubCommandLine is no subcategory but the policy "Include command
+	// line in process creation events": when on (AuditSuccess), the start
+	// of a program has its command line, also of one that ends at once.
+	SubCommandLine = "CommandLine"
 
 	AuditSuccess = 1
 	AuditFailure = 2
@@ -25,10 +29,12 @@ var needed = []struct {
 }{
 	{SubConnection, AuditFailure},
 	{SubProcess, AuditSuccess},
+	{SubCommandLine, AuditSuccess},
 }
 
 // Auditor reads and writes the audit policy of Windows: for a subcategory
-// whether successes, failures or both go to the security log.
+// whether successes, failures or both go to the security log, and for
+// SubCommandLine whether it is on.
 type Auditor interface {
 	Get(sub string) (uint32, error)
 	Set(sub string, flags uint32) error

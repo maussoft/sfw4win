@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -59,7 +60,55 @@ func enablePrivilege(name string) error {
 	return windows.AdjustTokenPrivileges(token, false, &tp, 0, nil, nil)
 }
 
+// The policy "Include command line in process creation events" is a value
+// in the registry, which a group policy sets too.
+const (
+	cmdLineKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit`
+	cmdLineValue = "ProcessCreationIncludeCmdLine_Enabled"
+)
+
+func getCommandLine() (uint32, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, cmdLineKey, registry.QUERY_VALUE)
+	if err == registry.ErrNotExist {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("cannot read the audit policy of Windows: %w", err)
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue(cmdLineValue)
+	if err == registry.ErrNotExist || err == nil && v == 0 {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("cannot read the audit policy of Windows: %w", err)
+	}
+	return AuditSuccess, nil
+}
+
+// setCommandLine switches the policy on, or off by taking the value away,
+// as it is when nobody set it.
+func setCommandLine(flags uint32) error {
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, cmdLineKey, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("cannot change the audit policy of Windows: %w", err)
+	}
+	defer k.Close()
+	if flags&AuditSuccess != 0 {
+		err = k.SetDWordValue(cmdLineValue, 1)
+	} else if err = k.DeleteValue(cmdLineValue); err == registry.ErrNotExist {
+		err = nil
+	}
+	if err != nil {
+		return fmt.Errorf("cannot change the audit policy of Windows: %w", err)
+	}
+	return nil
+}
+
 func (windowsAuditor) Get(sub string) (uint32, error) {
+	if sub == SubCommandLine {
+		return getCommandLine()
+	}
 	guid, err := windows.GUIDFromString(sub)
 	if err != nil {
 		return 0, err
@@ -75,6 +124,9 @@ func (windowsAuditor) Get(sub string) (uint32, error) {
 }
 
 func (windowsAuditor) Set(sub string, flags uint32) error {
+	if sub == SubCommandLine {
+		return setCommandLine(flags)
+	}
 	guid, err := windows.GUIDFromString(sub)
 	if err != nil {
 		return err

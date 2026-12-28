@@ -462,10 +462,10 @@ func TestAudit(t *testing.T) {
 	if err := EnableAudit(a, store); err != nil {
 		t.Fatal(err)
 	}
-	if a.flags[SubConnection] != AuditSuccess|AuditFailure || a.flags[SubProcess] != AuditSuccess {
+	if a.flags[SubConnection] != AuditSuccess|AuditFailure || a.flags[SubProcess] != AuditSuccess || a.flags[SubCommandLine] != AuditSuccess {
 		t.Errorf("after enable: %+v", a.flags)
 	}
-	saved := map[string]uint32{SubConnection: AuditSuccess, SubProcess: 0}
+	saved := map[string]uint32{SubConnection: AuditSuccess, SubProcess: 0, SubCommandLine: 0}
 	if !reflect.DeepEqual(store.State.Audit, saved) {
 		t.Errorf("saved %+v, want %+v", store.State.Audit, saved)
 	}
@@ -476,7 +476,7 @@ func TestAudit(t *testing.T) {
 	if err := RestoreAudit(a, store); err != nil {
 		t.Fatal(err)
 	}
-	if a.flags[SubConnection] != AuditSuccess || a.flags[SubProcess] != 0 || store.State.Audit != nil {
+	if a.flags[SubConnection] != AuditSuccess || a.flags[SubProcess] != 0 || a.flags[SubCommandLine] != 0 || store.State.Audit != nil {
 		t.Errorf("after restore: %+v, saved %+v", a.flags, store.State.Audit)
 	}
 	if err := RestoreAudit(a, store); err != nil {
@@ -484,7 +484,7 @@ func TestAudit(t *testing.T) {
 	}
 
 	// What was on before stays on, and nothing is saved for it.
-	a = &fakeAuditor{flags: map[string]uint32{SubConnection: AuditFailure, SubProcess: AuditSuccess | AuditFailure}}
+	a = &fakeAuditor{flags: map[string]uint32{SubConnection: AuditFailure, SubProcess: AuditSuccess | AuditFailure, SubCommandLine: AuditSuccess}}
 	store = &firewall.MemStore{}
 	if err := EnableAudit(a, store); err != nil || store.State.Audit != nil {
 		t.Errorf("all on already: %v, %+v", err, store.State.Audit)
