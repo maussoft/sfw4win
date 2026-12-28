@@ -20,16 +20,16 @@
     "#1": {
       "0000": {
         "fixed": {
-          "file_version": "0.0.12.12",
-          "product_version": "0.0.12.12"
+          "file_version": "0.0.13.13",
+          "product_version": "0.0.13.13"
         },
         "info": {
           "0409": {
             "FileDescription": "sfw4win command line",
-            "FileVersion": "0.0.12",
+            "FileVersion": "0.0.13",
             "OriginalFilename": "sfw4win-cli.exe",
             "ProductName": "sfw4win",
-            "ProductVersion": "0.0.12"
+            "ProductVersion": "0.0.13"
           }
         }
       }
