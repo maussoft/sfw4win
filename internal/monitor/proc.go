@@ -17,6 +17,10 @@ type Proc struct {
 	// ParentPath is the program that started it, when the log told.
 	ParentPath string
 	Started    time.Time // zero when not known
+	// What there is to tell about it, each empty when not known.
+	CommandLine string
+	Account     string
+	Services    string // the services that run in it; only the tracker fills it
 }
 
 // Table remembers which program started which. Windows gives the number
@@ -90,6 +94,12 @@ func (t *Table) insert(p Proc, isNew bool) {
 			}
 			if e.ParentPath == "" {
 				e.ParentPath = p.ParentPath
+			}
+			if e.CommandLine == "" {
+				e.CommandLine = p.CommandLine
+			}
+			if e.Account == "" {
+				e.Account = p.Account
 			}
 			if e.Started.IsZero() {
 				e.Started = p.Started
@@ -174,14 +184,31 @@ func (t *Table) Chain(pid int, at time.Time) []Proc {
 // the chain ends before: Explorer for what the user started. It is empty
 // when that is not known.
 func (t *Table) Origin(pid int, at time.Time) (chain []Proc, root string) {
+	return origin(t.Parents(pid, at))
+}
+
+func origin(parents []Proc) (chain []Proc, root string) {
+	for _, p := range parents {
+		if IsRoot(p.Path) {
+			return chain, p.Path
+		}
+		chain = append(chain, p)
+	}
+	return chain, ""
+}
+
+// Parents returns every program that led to a program, as far as known:
+// the chain, and the programs of Windows that it starts from.
+func (t *Table) Parents(pid int, at time.Time) []Proc {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	p, ok := t.lookup(pid, at)
 	if !ok {
-		return nil, ""
+		return nil
 	}
+	var parents []Proc
 	seen := map[int]bool{pid: true}
-	for len(chain) < 16 {
+	for len(parents) < 16 {
 		if p.ParentPID <= 4 || seen[p.ParentPID] { // 0 is nothing and 4 is Windows itself
 			break
 		}
@@ -194,17 +221,14 @@ func (t *Table) Origin(pid int, at time.Time) (chain []Proc, root string) {
 			// The log named it; what started that one is not known.
 			parent, ok = Proc{PID: p.ParentPID, Path: p.ParentPath}, true
 		}
-		if !ok || parent.Path == "" || IsRoot(parent.Path) {
-			if ok {
-				root = parent.Path
-			}
+		if !ok || parent.Path == "" {
 			break
 		}
 		seen[parent.PID] = true
-		chain = append(chain, parent)
+		parents = append(parents, parent)
 		p = parent
 	}
-	return chain, root
+	return parents
 }
 
 // roots are the programs of Windows that start the programs of the user

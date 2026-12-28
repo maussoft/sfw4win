@@ -56,6 +56,9 @@ type Started struct {
 	ParentPID  int
 	Path       string
 	ParentPath string // empty before Windows 10 1607
+	// CommandLine is empty unless a policy of Windows puts it in the log.
+	CommandLine string
+	Account     string // the account that it runs as
 }
 
 type xmlEvent struct {
@@ -104,11 +107,32 @@ func ParseEvent(text string) (any, error) {
 		if err != nil {
 			return nil, fmt.Errorf("event %d: process %q", EventStarted, data["NewProcessId"])
 		}
-		s := &Started{Time: at, PID: pid, Path: data["NewProcessName"], ParentPath: data["ParentProcessName"]}
+		s := &Started{Time: at, PID: pid, Path: data["NewProcessName"], ParentPath: data["ParentProcessName"],
+			CommandLine: data["CommandLine"]}
 		s.ParentPID, _ = number(data["ProcessId"])
+		// The target is only there when it is not the account of the
+		// program that started this one.
+		if s.Account = account(data, "Target"); s.Account == "" {
+			s.Account = account(data, "Subject")
+		}
 		return s, nil
 	}
 	return nil, nil
+}
+
+// account names an account of an event: "PC\name", or empty when the event
+// does not have it.
+func account(data map[string]string, which string) string {
+	name, domain := data[which+"UserName"], data[which+"DomainName"]
+	switch {
+	case data[which+"UserSid"] == "S-1-5-18":
+		return "SYSTEM" // the log has the name of the computer for it
+	case name == "" || name == "-":
+		return ""
+	case domain == "" || domain == "-":
+		return name
+	}
+	return domain + `\` + name
 }
 
 // number reads a number of the log, which is decimal or, with 0x, hex.

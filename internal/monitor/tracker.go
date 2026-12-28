@@ -33,6 +33,43 @@ type Entry struct {
 	// Created is when the file of the program was made; zero when that
 	// is not known.
 	Created time.Time
+
+	// For the details: the process that was blocked last, every program
+	// that led to it (also the ones of Windows, the nearest first) and
+	// where the program wanted to connect to, the last one first.
+	Proc    Proc
+	Parents []Proc
+	Remotes []Remote
+}
+
+// Remote is an address that a program wanted to connect to.
+type Remote struct {
+	Addr  string
+	Port  int
+	Proto string
+	Name  string // see Blocked.RemoteName
+	Count int
+	Last  time.Time
+}
+
+// maxRemotes is how many addresses of a program are remembered.
+const maxRemotes = 50
+
+// addRemote puts an address in front of the others, and counts it when it
+// was there already. The list that was given is not changed.
+func addRemote(list []Remote, r Remote) []Remote {
+	out := []Remote{r}
+	for _, have := range list {
+		if have.Addr == r.Addr && have.Port == r.Port && have.Proto == r.Proto {
+			out[0].Count += have.Count
+			if r.Name == "" {
+				out[0].Name = have.Name
+			}
+		} else if len(out) < maxRemotes {
+			out = append(out, have)
+		}
+	}
+	return out
 }
 
 // Origin is the program at the start of the chain: what the user, or
@@ -272,20 +309,26 @@ func (t *Tracker) Blocked(ev *Blocked, rules []rule.Rule, trusted []string) (Out
 	path := t.Drives.Path(ev.App)
 	var chain []string
 	root := ""
+	self := Proc{PID: ev.PID}
+	var parents []Proc
 	if p, ok := t.Procs.Lookup(ev.PID, ev.Time); ok && sameProgram(p.Path, path) {
 		if strings.EqualFold(p.Path, path) {
 			path = p.Path // with the capitals of the disk
 		}
+		self = p
+		parents = t.Procs.Parents(ev.PID, ev.Time)
 		var procs []Proc
-		procs, root = t.Procs.Origin(ev.PID, ev.Time)
+		procs, root = origin(parents)
 		for _, c := range procs {
 			chain = append(chain, c.Path)
 		}
 	}
 	e := Entry{Program: path, Publisher: ev.Signer, Tool: IsTool(path), Chain: chain, Root: root,
 		Proto: ProtoName(ev.Proto), Count: 1, First: ev.Time, Last: ev.Time,
-		RemoteAddr: ev.RemoteAddr, RemotePort: ev.RemotePort, RemoteName: ev.RemoteName, Created: ev.Created}
+		RemoteAddr: ev.RemoteAddr, RemotePort: ev.RemotePort, RemoteName: ev.RemoteName, Created: ev.Created,
+		Proc: self, Parents: parents}
 	if ev.RemoteAddr != "" {
+		e.Remotes = []Remote{{Addr: ev.RemoteAddr, Port: ev.RemotePort, Proto: e.Proto, Name: ev.RemoteName, Count: 1, Last: ev.Time}}
 		e.Remote = ev.RemoteAddr
 		if ev.RemotePort > 0 {
 			e.Remote = net.JoinHostPort(ev.RemoteAddr, strconv.Itoa(ev.RemotePort))
@@ -302,16 +345,10 @@ func (t *Tracker) Blocked(ev *Blocked, rules []rule.Rule, trusted []string) (Out
 	}
 	day.NoRule++
 	// Windows has many of svchost.exe, each with services of its own.
-	if t.Services != nil && strings.EqualFold(rule.Base(path), "svchost.exe") {
-		detail, known := t.details[ev.PID]
-		if !known {
-			if len(t.details) >= 1024 {
-				clear(t.details)
-			}
-			detail = t.Services(ev.PID)
-			t.details[ev.PID] = detail
-		}
-		e.Detail = detail
+	e.Detail = t.services(path, ev.PID)
+	e.Proc.Services = e.Detail
+	for i := range e.Parents {
+		e.Parents[i].Services = t.services(e.Parents[i].Path, e.Parents[i].PID)
 	}
 	key := e.Key()
 	if until, ok := t.quiet[key]; ok {
@@ -324,6 +361,10 @@ func (t *Tracker) Blocked(ev *Blocked, rules []rule.Rule, trusted []string) (Out
 		have.Count++
 		have.Last, have.Remote, have.Proto = e.Last, e.Remote, e.Proto
 		have.RemoteAddr, have.RemotePort, have.RemoteName = e.RemoteAddr, e.RemotePort, e.RemoteName
+		have.Proc, have.Parents = e.Proc, e.Parents
+		for _, r := range e.Remotes {
+			have.Remotes = addRemote(have.Remotes, r)
+		}
 		have.Publisher = e.Publisher // the file can be another one by now
 		if !e.Created.IsZero() {
 			have.Created = e.Created
@@ -338,6 +379,22 @@ func (t *Tracker) Blocked(ev *Blocked, rules []rule.Rule, trusted []string) (Out
 	}
 	t.entries[key] = &e
 	return New, e, rule.Rule{}
+}
+
+// services names the services in a program, when it is svchost.exe.
+func (t *Tracker) services(path string, pid int) string {
+	if t.Services == nil || !strings.EqualFold(rule.Base(path), "svchost.exe") {
+		return ""
+	}
+	names, known := t.details[pid]
+	if !known {
+		if len(t.details) >= 1024 {
+			clear(t.details)
+		}
+		names = t.Services(pid)
+		t.details[pid] = names
+	}
+	return names
 }
 
 func (t *Tracker) dropOldest() {

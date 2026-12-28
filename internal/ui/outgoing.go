@@ -122,6 +122,7 @@ func (v *view) eventsOutgoing() {
 	// The programs that wait.
 	v.waiting.On().LvnItemChanged(func(_ *win.NMLISTVIEW) { v.selectionChanged() })
 	v.waiting.On().NmRClick(func(_ *win.NMITEMACTIVATE) { v.waitingMenu() })
+	v.waiting.On().NmDblClk(func(_ *win.NMITEMACTIVATE) { v.details() })
 	v.waiting.On().LvnKeyDown(func(p *win.NMLVKEYDOWN) {
 		if p.WVKey == co.VK_DELETE {
 			v.later()
@@ -342,6 +343,13 @@ func (v *view) later() {
 	}
 }
 
+// details shows what is known about the selected program.
+func (v *view) details() {
+	if e, ok := v.entry(); ok {
+		showDetails(v.a.wnd, "Details of "+shorten(rule.Base(e.Program), 60), detailsText(e))
+	}
+}
+
 const (
 	cmdAllow uint16 = 200 + iota
 	cmdAllowOnly
@@ -352,6 +360,7 @@ const (
 	cmdEdit
 	cmdAdd
 	cmdListenAllow
+	cmdDetails
 
 	cmdBlockProgram uint16 = 400 // and the ones after it: the programs of a publisher
 )
@@ -374,7 +383,7 @@ func (v *view) waitingMenu() {
 	items = append(items,
 		menuItem{id: cmdBlock, text: "&Block " + name, enabled: true},
 		menuItem{},
-		menuItem{id: cmdCopyPath, text: "&Copy the path", enabled: true},
+		menuItem{id: cmdDetails, text: "&Details…", enabled: true},
 		menuItem{id: cmdLater, text: "&Later\tDel", enabled: true})
 	pos, _ := win.GetCursorPos()
 	switch popupMenu(v.a.wnd.Hwnd(), items, pos, false) {
@@ -386,8 +395,8 @@ func (v *view) waitingMenu() {
 		v.a.choose(e, rule.Deny, false)
 	case cmdLater:
 		v.a.later(e)
-	case cmdCopyPath:
-		copyText(v.a.wnd.Hwnd(), e.Program)
+	case cmdDetails:
+		v.details()
 	}
 }
 

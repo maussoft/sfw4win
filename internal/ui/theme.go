@@ -254,6 +254,9 @@ func themeControl(h win.HWND) {
 	default:
 		return
 	}
+	if style, _ := h.Style(); cls == "Edit" && style&co.WS_VSCROLL != 0 {
+		name = "DarkMode_Explorer" // the one with a dark scroll bar
+	}
 	if !darkMode {
 		name = "Explorer"
 	}

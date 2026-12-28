@@ -81,6 +81,14 @@ that run what others give them. For the selected program:
 - Later takes it off the list without a rule. It stays blocked, and it is
   back when it tries again.
 
+A double click, or Details in the menu of the right mouse button, shows
+everything that sfw4win found out about the program, as text to select and
+copy: its command line, which for `rundll32.exe` names the DLL that it runs,
+the programs that led to it with their command lines and services, and every
+address that it wanted to connect to. A command line can have a password in
+it, so look before you share the text. sfw4win reads the command line when a
+program starts, so it can miss the one of a program that ends at once.
+
 The first connection of a program fails: Windows blocks first and tells
 later. Allow the program and let it try again.
 
@@ -491,7 +499,8 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
 - `internal/ui`: the window. `app.go` is the program with its tray icon and
   menu, `view.go` the window with its tabs, `outgoing.go` and `incoming.go`
   the two tabs, `ruledialog.go` the form of an incoming rule, `popup.go`
-  the pop-ups by the clock, `rows.go` the texts, `shapes.go` the shield and
+  the pop-ups by the clock, `details.go` the window with the details of a
+  blocked program, `rows.go` the texts, `shapes.go` the shield and
   the dots, `tabs.go` the row of tabs, `tray.go` the icon, `about.go` the
   About window and the update, `theme.go` light and dark.
 - `internal/startup`: the scheduled task that starts sfw4win at sign-in.

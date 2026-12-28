@@ -14,7 +14,7 @@ import (
 // The two events as Windows renders them, shortened to what is read.
 const blockedXML = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Security-Auditing' Guid='{54849625-5478-4994-a5ba-3e3b0328c30d}'/><EventID>5157</EventID><Version>1</Version><Level>0</Level><Task>12810</Task><Opcode>0</Opcode><Keywords>0x8010000000000000</Keywords><TimeCreated SystemTime='2026-12-03T10:15:30.1234567Z'/><EventRecordID>304390</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='4712'/><Channel>Security</Channel><Computer>pc</Computer><Security/></System><EventData><Data Name='ProcessID'>4556</Data><Data Name='Application'>\device\harddiskvolume3\program files\app &amp; co\app.exe</Data><Data Name='Direction'>%%14593</Data><Data Name='SourceAddress'>192.168.1.20</Data><Data Name='SourcePort'>49278</Data><Data Name='DestAddress'>203.0.113.20</Data><Data Name='DestPort'>443</Data><Data Name='Protocol'>6</Data><Data Name='FilterRTID'>110398</Data><Data Name='LayerName'>%%14611</Data><Data Name='LayerRTID'>48</Data><Data Name='RemoteUserID'>S-1-0-0</Data><Data Name='RemoteMachineID'>S-1-0-0</Data></EventData></Event>`
 
-const startedXML = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Security-Auditing'/><EventID>4688</EventID><Version>2</Version><TimeCreated SystemTime='2026-12-03T10:15:29.5Z'/><Channel>Security</Channel></System><EventData><Data Name='SubjectUserSid'>S-1-5-21-1-2-3-1001</Data><Data Name='NewProcessId'>0x11cc</Data><Data Name='NewProcessName'>C:\Program Files\App &amp; Co\app.exe</Data><Data Name='TokenElevationType'>%%1938</Data><Data Name='ProcessId'>0xe74</Data><Data Name='CommandLine'></Data><Data Name='ParentProcessName'>C:\Windows\System32\cmd.exe</Data></EventData></Event>`
+const startedXML = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Security-Auditing'/><EventID>4688</EventID><Version>2</Version><TimeCreated SystemTime='2026-12-03T10:15:29.5Z'/><Channel>Security</Channel></System><EventData><Data Name='SubjectUserSid'>S-1-5-21-1-2-3-1001</Data><Data Name='SubjectUserName'>me</Data><Data Name='SubjectDomainName'>PC</Data><Data Name='NewProcessId'>0x11cc</Data><Data Name='NewProcessName'>C:\Program Files\App &amp; Co\app.exe</Data><Data Name='TokenElevationType'>%%1938</Data><Data Name='ProcessId'>0xe74</Data><Data Name='CommandLine'></Data><Data Name='TargetUserSid'>S-1-0-0</Data><Data Name='TargetUserName'>-</Data><Data Name='TargetDomainName'>-</Data><Data Name='ParentProcessName'>C:\Windows\System32\cmd.exe</Data></EventData></Event>`
 
 func TestParseEvent(t *testing.T) {
 	v, err := ParseEvent(blockedXML)
@@ -36,7 +36,7 @@ func TestParseEvent(t *testing.T) {
 	}
 	wantStart := &Started{
 		Time: time.Date(2026, 12, 3, 10, 15, 29, 500000000, time.UTC), PID: 0x11cc, ParentPID: 0xe74,
-		Path: `C:\Program Files\App & Co\app.exe`, ParentPath: `C:\Windows\System32\cmd.exe`,
+		Path: `C:\Program Files\App & Co\app.exe`, ParentPath: `C:\Windows\System32\cmd.exe`, Account: `PC\me`,
 	}
 	if !reflect.DeepEqual(v, wantStart) {
 		t.Errorf("started:\n got %+v\nwant %+v", v, wantStart)
@@ -536,5 +536,38 @@ func TestTableFull(t *testing.T) {
 	// Without them the log still names the one that started it.
 	if got := chain(nil); got != "node.exe" {
 		t.Errorf("without the programs that run: %q", got)
+	}
+}
+
+// TestDetails checks what is kept about a program for its details.
+func TestDetails(t *testing.T) {
+	const (
+		rundll  = `C:\Windows\System32\rundll32.exe`
+		svchost = `C:\Windows\System32\svchost.exe`
+	)
+	tr := NewTracker()
+	tr.Services = func(pid int) string { return map[int]string{100: "Task Scheduler"}[pid] }
+	tr.Procs.Add(Proc{PID: 50, ParentPID: 4, Path: `C:\Windows\System32\services.exe`, Started: sec(0)})
+	tr.Procs.Add(Proc{PID: 100, ParentPID: 50, Path: svchost, Started: sec(1), CommandLine: "svchost.exe -k netsvcs"})
+	tr.Procs.Start(Proc{PID: 200, ParentPID: 100, Path: rundll, Started: sec(10), CommandLine: "rundll32.exe some.dll,Run", Account: "SYSTEM"})
+	var e Entry
+	for i, addr := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.1"} {
+		_, e, _ = tr.Blocked(&Blocked{Time: sec(11 + i), PID: 200, App: rundll, Outbound: true, RemoteAddr: addr, RemotePort: 443, Proto: 6}, nil, nil)
+	}
+	if e.Proc.CommandLine != "rundll32.exe some.dll,Run" || e.Proc.Account != "SYSTEM" {
+		t.Errorf("process %+v", e.Proc)
+	}
+	if len(e.Parents) != 2 || e.Parents[0].Path != svchost || e.Parents[0].Services != "Task Scheduler" || e.Parents[0].CommandLine == "" {
+		t.Errorf("parents %+v", e.Parents)
+	}
+	if len(e.Chain) != 0 || e.Root != svchost {
+		t.Errorf("chain %q, root %q", e.Chain, e.Root)
+	}
+	want := []Remote{
+		{Addr: "192.0.2.1", Port: 443, Proto: "TCP", Count: 2, Last: sec(13)},
+		{Addr: "192.0.2.2", Port: 443, Proto: "TCP", Count: 1, Last: sec(12)},
+	}
+	if !reflect.DeepEqual(e.Remotes, want) {
+		t.Errorf("remotes %+v", e.Remotes)
 	}
 }

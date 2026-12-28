@@ -33,15 +33,55 @@ func Snapshot() []Proc {
 			if windows.QueryFullProcessImageName(h, 0, &buf[0], &size) == nil && size > 0 {
 				p.Path = windows.UTF16ToString(buf[:size])
 			}
-			var created, exited, kernel, user windows.Filetime
-			if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) == nil {
-				p.Started = time.Unix(0, created.Nanoseconds()).UTC()
-			}
+			p.Started = startOf(h)
+			p.CommandLine = commandLine(h)
 			windows.CloseHandle(h)
 		}
 		out = append(out, p)
 	}
 	return out
+}
+
+// startOf tells when a program was started, or the zero time.
+func startOf(h windows.Handle) time.Time {
+	var created, exited, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return time.Time{}
+	}
+	return time.Unix(0, created.Nanoseconds()).UTC()
+}
+
+// commandLine reads how a program was started. It is empty when Windows
+// does not tell.
+func commandLine(h windows.Handle) string {
+	buf := make([]byte, 1024)
+	for range 2 {
+		var used uint32
+		err := windows.NtQueryInformationProcess(h, windows.ProcessCommandLineInformation, unsafe.Pointer(&buf[0]), uint32(len(buf)), &used)
+		if err == nil {
+			// The text is in the buffer too, after the string.
+			return (*windows.NTUnicodeString)(unsafe.Pointer(&buf[0])).String()
+		}
+		if int(used) <= len(buf) {
+			return ""
+		}
+		buf = make([]byte, used)
+	}
+	return ""
+}
+
+// commandLineOf reads how the program with a number was started. It is
+// empty when the program ended, also when another one has its number now.
+func commandLineOf(pid int, started time.Time) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	if absDuration(startOf(h).Sub(started)) > slack {
+		return ""
+	}
+	return commandLine(h)
 }
 
 // DriveMap finds which disk of the kernel each drive letter is.

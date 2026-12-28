@@ -7,6 +7,7 @@ package ui
 
 import (
 	"errors"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -851,4 +852,85 @@ func (c choice) text() (bold, rest string) {
 		return name, " is allowed. Try again in " + friendly(c.entry.Program) + "."
 	}
 	return name, " stays blocked, and no longer asks."
+}
+
+// --- the details of a blocked program ---
+
+// printable keeps a text on its line: the command line of a program is
+// whatever its maker wants, also line breaks and invisible characters that
+// make it look like another line of the details.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '\uFFFD'
+	}, s)
+}
+
+// detailsText tells everything that is known about a blocked program.
+func detailsText(e monitor.Entry) string {
+	var b strings.Builder
+	line := func(indent, name, value string) {
+		if value != "" {
+			b.WriteString(indent + name + ": " + printable(value) + "\r\n")
+		}
+	}
+	at := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.Local().Format("2006-01-02 15:04:05")
+	}
+	process := func(indent string, p monitor.Proc) {
+		command := p.CommandLine
+		if command == "" {
+			command = "not known"
+		}
+		line(indent, "Command line", command)
+		line(indent, "Services", p.Services)
+		line(indent, "Account", p.Account)
+		line(indent, "Process", strconv.Itoa(p.PID))
+		line(indent, "Started", at(p.Started))
+	}
+
+	line("", "Program", e.Program)
+	signer := e.Publisher
+	if signer == "" {
+		signer = "nobody"
+	}
+	line("", "Signed by", signer)
+	line("", "File created", at(e.Created))
+	process("", e.Proc)
+	line("", "Blocked", count(e.Count, "connection", "connections")+", first "+at(e.First)+", last "+at(e.Last))
+
+	b.WriteString("\r\nWanted to connect to:\r\n")
+	for _, r := range e.Remotes {
+		text := r.Addr
+		if r.Port > 0 {
+			text = net.JoinHostPort(r.Addr, strconv.Itoa(r.Port))
+		}
+		if r.Proto != "" {
+			text += " " + r.Proto
+		}
+		if r.Name != "" {
+			text += ", " + r.Name
+		} else {
+			text += ", no name"
+		}
+		b.WriteString("  " + printable(text+", "+count(r.Count, "time", "times")+", last "+at(r.Last)) + "\r\n")
+	}
+	if len(e.Remotes) == 0 {
+		b.WriteString("  not known\r\n")
+	}
+
+	b.WriteString("\r\nStarted by, the nearest first:\r\n")
+	for _, p := range e.Parents {
+		b.WriteString("  " + printable(p.Path) + "\r\n")
+		process("    ", p)
+	}
+	if len(e.Parents) == 0 {
+		b.WriteString("  not known\r\n")
+	}
+	return b.String()
 }

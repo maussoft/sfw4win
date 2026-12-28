@@ -57,7 +57,12 @@ func Start(tr *Tracker, store firewall.Store, onBlocked func(*Blocked)) (*Sessio
 		switch e := ev.(type) {
 		case *Started:
 			s.started.Add(1)
-			tr.Procs.Start(Proc{PID: e.PID, ParentPID: e.ParentPID, Path: e.Path, ParentPath: e.ParentPath, Started: e.Time})
+			if e.CommandLine == "" {
+				// Now, because it may end soon.
+				e.CommandLine = commandLineOf(e.PID, e.Time)
+			}
+			tr.Procs.Start(Proc{PID: e.PID, ParentPID: e.ParentPID, Path: e.Path, ParentPath: e.ParentPath, Started: e.Time,
+				CommandLine: e.CommandLine, Account: e.Account})
 		case *Blocked:
 			if !e.Outbound {
 				return

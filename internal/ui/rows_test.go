@@ -516,3 +516,22 @@ func TestShapes(t *testing.T) {
 		t.Error("the dot")
 	}
 }
+
+func TestDetailsText(t *testing.T) {
+	text := detailsText(demoEntries(t)[1])
+	for _, want := range []string{
+		"Command line: powershell.exe -NoProfile -File ",
+		"\r\n  192.0.2.44:443 TCP, no name, 1 time, last 2026-12-03 14:02:30\r\n",
+		"\r\n  C:\\Windows\\System32\\cmd.exe\r\n    Command line: cmd.exe /c fetch.cmd\r\n",
+		"\r\n  C:\\Windows\\explorer.exe\r\n    Command line: not known\r\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	// A command line cannot add a line of its own.
+	text = detailsText(monitor.Entry{Proc: monitor.Proc{CommandLine: "a\r\nSigned by: Somebody\x00"}})
+	if strings.Contains(text, "\nSigned by: Somebody") || strings.Contains(text, "\x00") {
+		t.Errorf("a command line made a line:\n%s", text)
+	}
+}

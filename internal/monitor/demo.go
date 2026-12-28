@@ -59,8 +59,8 @@ func DemoEvents(t *Table, now time.Time) []*Blocked {
 	procs := []Proc{
 		{PID: 900, ParentPID: 4, Path: explorer},
 		{PID: 1000, ParentPID: 900, Path: setup},
-		{PID: 1001, ParentPID: 1000, Path: cmd},
-		{PID: 1002, ParentPID: 1001, Path: ps},
+		{PID: 1001, ParentPID: 1000, Path: cmd, CommandLine: `cmd.exe /c fetch.cmd`},
+		{PID: 1002, ParentPID: 1001, Path: ps, CommandLine: `powershell.exe -NoProfile -File C:\Users\demo\AppData\Local\Temp\fetch.ps1`},
 		{PID: 1100, ParentPID: 900, Path: code},
 		{PID: 1101, ParentPID: 1100, Path: node},
 		{PID: 1200, ParentPID: 900, Path: notes},
