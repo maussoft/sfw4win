@@ -112,6 +112,12 @@ type Foreign struct {
 	Service string     // the service that it is for, or empty
 	Proto   rule.Proto // AnyProto for every protocol
 	Ports   string     // the ports of this computer as Windows has them; empty for all
+	// Package is the security identifier of the app package, such as one
+	// from the Microsoft Store, that the rule is for, or empty.
+	Package string
+	// Owner is the security identifier of the user whose apps the rule is
+	// for, or empty. Without a package it is for every app of that user.
+	Owner string
 }
 
 // Admits reports whether the rule lets connections in to a program that
@@ -121,6 +127,14 @@ func (f Foreign) Admits(program string, proto rule.Proto, port int) bool {
 		return false
 	}
 	if f.Program != "" && !strings.EqualFold(f.Program, program) {
+		return false
+	}
+	if f.Package != "" || f.Owner != "" {
+		// A rule for an app package, or for the apps of a user, names no
+		// program: it is for the apps that Windows runs in a container
+		// of their own, such as those from the Microsoft Store, and not
+		// for other programs. Which program runs in such a container is
+		// not known here.
 		return false
 	}
 	ports := strings.TrimSpace(f.Ports)

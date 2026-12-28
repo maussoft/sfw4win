@@ -341,6 +341,7 @@ func (windowsFirewall) Others() ([]Foreign, error) {
 			return strings.TrimSpace(s)
 		}
 		f.Name, f.Service = text("Name"), text("ServiceName")
+		f.Package, f.Owner = text("LocalAppPackageId"), text("LocalUserOwner")
 		if f.Program = text("ApplicationName"); strings.Contains(f.Program, "%") {
 			// Windows writes its own as %SystemRoot%\system32\svchost.exe.
 			if expanded, err := registry.ExpandString(f.Program); err == nil {

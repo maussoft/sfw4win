@@ -322,6 +322,10 @@ func TestForeign(t *testing.T) {
 		// A rule for everything, and ports that have a name and no number.
 		{Foreign{}, `C:\apps\web.exe`, rule.TCP, 80, true},
 		{Foreign{Program: svchost, Proto: rule.TCP, Ports: "RPC"}, svchost, rule.TCP, 49670, false},
+		// A rule for an app package, or for the apps of a user, such as
+		// the one of the Microsoft Store, names neither a program nor a port.
+		{Foreign{Package: "S-1-15-2-1-2-3-4-5-6-7"}, `C:\apps\web.exe`, rule.TCP, 80, false},
+		{Foreign{Owner: "S-1-5-21-1-2-3-1001"}, `C:\apps\web.exe`, rule.TCP, 80, false},
 	}
 	for _, tt := range tests {
 		if got := tt.f.Admits(tt.program, tt.proto, tt.port); got != tt.want {
